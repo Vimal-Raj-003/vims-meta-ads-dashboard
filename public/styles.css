@@ -1649,35 +1649,26 @@ body.dark-theme .vims-group-hdr-sticky {
   background: var(--bg-card);
 }
 
-/* Country / Location & Currency Toggle Buttons in Quotation Maker */
+/* Currency Toggle Buttons in Quotation Maker */
 .qt-cur-pill-wrap {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: inline-flex;
   background: var(--bg-card);
   border: 1px solid var(--border-strong);
   border-radius: 9px;
-  padding: 3px;
-  gap: 3px;
-  width: 100%;
+  padding: 2px;
+  gap: 2px;
 }
 
 .qt-cur-btn {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
-  padding: 6px 8px;
+  padding: 5px 12px;
   border-radius: 7px;
   cursor: pointer;
   transition: all 0.14s ease;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.qt-cur-btn:hover:not(.active) {
-  background: var(--primary-soft);
-  color: var(--text-main);
 }
 
 .qt-cur-btn.active {

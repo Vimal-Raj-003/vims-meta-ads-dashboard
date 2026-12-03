@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VIMS Enterprise — Meta Ads Performance Marketing Dashboard</title>
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20261203_11" />
-  <link rel="shortcut icon" href="./favicon.svg?v=20261203_11" />
-  <link rel="apple-touch-icon" href="./vims-logo.jpg?v=20261203_11" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20261203_12" />
+  <link rel="shortcut icon" href="./favicon.svg?v=20261203_12" />
+  <link rel="apple-touch-icon" href="./vims-logo.jpg?v=20261203_12" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+Tamil:wght@600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Plus+Jakarta+Sans:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Poppins:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261203_11" />
+  <link rel="stylesheet" href="./styles.css?v=20261203_12" />
   <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -932,23 +932,14 @@
                   </select>
                 </div>
 
-                <!-- 2. Client Country / Bank Account Selector + Target Total Price + Hidden Internal INR Equivalent -->
+                <!-- 2. Currency Display + Target Total Price + Hidden Internal INR Equivalent -->
                 <div style="padding:12px;border-radius:11px;background:var(--primary-soft);border:1px solid var(--border-strong);">
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-                    <span style="font-size:11px;font-weight:800;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">🌍 Client Location &amp; Bank Account</span>
-                    <span id="qtTierLabelBadge" style="font-size:11px;font-weight:800;padding:2.5px 9px;border-radius:999px;background:var(--bg-card);color:var(--primary);border:1px solid var(--border-strong);">Complete End-to-End</span>
-                  </div>
-
-                  <div class="qt-cur-pill-wrap" role="group" aria-label="Client Location & Currency" style="margin-bottom:7px;">
-                    <button type="button" id="btnQtLocIN" class="qt-cur-btn active" onclick="setQuotationLocation('IN')">🇮🇳 India (₹ INR)</button>
-                    <button type="button" id="btnQtLocUS" class="qt-cur-btn" onclick="setQuotationLocation('US')">🇺🇸 USA ($ USD)</button>
-                    <button type="button" id="btnQtLocAU" class="qt-cur-btn" onclick="setQuotationLocation('AU')">🇦🇺 Australia (A$ AUD)</button>
-                    <button type="button" id="btnQtLocAE" class="qt-cur-btn" onclick="setQuotationLocation('AE')">🇦🇪 Dubai / UAE (AED)</button>
-                  </div>
-
-                  <div id="qtActiveBankSummaryBadge" style="margin-bottom:9px;padding:6px 9px;border-radius:7px;background:var(--bg-card);border:1px solid var(--border);font-size:11px;color:var(--text-main);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                    <span>🏦 <strong>Tamilnad Mercantile Bank Ltd</strong> · Acc: <code>312150050800400</code></span>
-                    <span style="font-size:10px;font-weight:800;color:var(--primary);">IFSC: TMBL0000312</span>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                    <div class="qt-cur-pill-wrap" role="group" aria-label="Quotation Currency">
+                      <button type="button" id="btnQtCurInr" class="qt-cur-btn active" onclick="setQuotationCurrency('INR')">🇮🇳 ₹ INR</button>
+                      <button type="button" id="btnQtCurIntl" class="qt-cur-btn" onclick="setQuotationCurrency('INTL')">🌐 $ USD</button>
+                    </div>
+                    <span id="qtTierLabelBadge" style="font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:var(--bg-card);color:var(--primary);border:1px solid var(--border-strong);">Complete End-to-End</span>
                   </div>
 
                   <label id="qtTargetTotalLabel" for="qtTargetTotal" style="font-size:12px;font-weight:800;color:var(--text-main);display:block;margin-bottom:4px;">Quotation Total Price (₹ Incl. 18% GST)</label>
@@ -1038,8 +1029,22 @@
                     <input id="qtClientEmail" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="easyanas@gmail.com" oninput="renderVimsQuotationPreview()" />
                   </div>
                   <div>
-                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Place of Supply</label>
-                    <input id="qtPlace" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="Tamil Nadu" oninput="renderVimsQuotationPreview()" />
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Location / Place of Supply</label>
+                    <select id="qtPlace" class="select" style="width:100%;height:30px;font-size:12px;font-weight:700;" onchange="onQuotationLocationDropdownChange(this.value)">
+                      <optgroup label="🇮🇳 India (INR · TMB Bank · 18% GST)">
+                        <option value="Tamil Nadu" selected>🇮🇳 Tamil Nadu</option>
+                        <option value="Puducherry">🇮🇳 Puducherry</option>
+                        <option value="Karnataka">🇮🇳 Karnataka</option>
+                        <option value="Kerala">🇮🇳 Kerala</option>
+                        <option value="Andhra Pradesh / Telangana">🇮🇳 Andhra / Telangana</option>
+                        <option value="India">🇮🇳 Other State (India)</option>
+                      </optgroup>
+                      <optgroup label="🌍 International (0% Export GST · Auto Bank)">
+                        <option value="United States (Export of Services)">🇺🇸 USA ($ USD · US Bank)</option>
+                        <option value="Dubai, UAE (Export of Services)">🇦🇪 Dubai / UAE (AED · UAE Bank)</option>
+                        <option value="Australia (Export of Services)">🇦🇺 Australia (A$ AUD · AU Bank)</option>
+                      </optgroup>
+                    </select>
                   </div>
                 </div>
 
@@ -1662,7 +1667,7 @@
     </div>
   </div>
 
-  <script src="./vims-cloud-data.js?v=20261203_11"></script>
-  <script src="./app.js?v=20261203_11"></script>
+  <script src="./vims-cloud-data.js?v=20261203_12"></script>
+  <script src="./app.js?v=20261203_12"></script>
 </body>
 </html>

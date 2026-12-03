@@ -291,7 +291,7 @@ async function apiFetch(url, options = {}) {
   }
 }
 
-const APP_BUILD_VERSION = '20261203_11';
+const APP_BUILD_VERSION = '20261203_12';
 
 function showToast(msg, type = 'ok') {
   try {
@@ -6005,8 +6005,17 @@ window.autofillQuotationFromLead = function(leadId) {
     detectedLoc = 'US';
   }
   window.setQuotationLocation(detectedLoc, { skipRender: true });
-  if (placeEl && lead.location && lead.location !== '—') {
-    placeEl.value = detectedLoc === 'IN' ? lead.location : `${lead.location} (Export of Services)`;
+  if (placeEl && detectedLoc === 'IN' && lead.location && lead.location !== '—') {
+    const cleanLoc = String(lead.location).trim();
+    const hasOpt = Array.from(placeEl.options || []).some(o => o.value.toLowerCase() === cleanLoc.toLowerCase());
+    if (!hasOpt && cleanLoc) {
+      const dynOpt = document.createElement('option');
+      dynOpt.value = cleanLoc;
+      dynOpt.textContent = `🇮🇳 ${cleanLoc}`;
+      placeEl.options[0]?.parentElement?.appendChild(dynOpt);
+    }
+    const matched = Array.from(placeEl.options || []).find(o => o.value.toLowerCase() === cleanLoc.toLowerCase());
+    if (matched) placeEl.value = matched.value;
   }
 
   const hint = `${lead.projectType || ''} ${lead.callStatus || ''} ${lead.followupAction || ''} ${lead.jobTitle || ''}`.toLowerCase();
@@ -6198,6 +6207,7 @@ const QT_LOCATION_PROFILES = {
 
 let qtActivePlanState = null;
 let qtActiveLocation = 'IN'; // 'IN' | 'US' | 'AU' | 'AE'
+let qtLastIntlLocation = 'US'; // remembers last selected international country ('US' | 'AU' | 'AE')
 let qtActiveCurrency = 'INR'; // 'INR' | 'USD' | 'AUD' | 'AED'
 
 function getActiveQtProfile() {
@@ -6232,20 +6242,22 @@ window.setQuotationLocation = function(locKey, opts = {}) {
     : 1;
 
   qtActiveLocation = targetKey;
+  if (targetKey !== 'IN') qtLastIntlLocation = targetKey;
   const nextProf = getActiveQtProfile();
   qtActiveCurrency = nextProf.currency;
 
-  ['IN', 'US', 'AU', 'AE'].forEach((k) => {
-    const btn = document.getElementById(`btnQtLoc${k}`);
-    if (btn) btn.classList.toggle('active', k === targetKey);
-  });
-
-  const bankSummaryEl = document.getElementById('qtActiveBankSummaryBadge');
-  if (bankSummaryEl) {
-    bankSummaryEl.innerHTML = `
-      <span>${nextProf.summaryLeft}</span>
-      <span style="font-size:10px;font-weight:800;color:var(--primary);">${nextProf.summaryRight}</span>
-    `;
+  const btnInr = document.getElementById('btnQtCurInr');
+  const btnIntl = document.getElementById('btnQtCurIntl');
+  if (btnInr) btnInr.classList.toggle('active', targetKey === 'IN');
+  if (btnIntl) {
+    btnIntl.classList.toggle('active', targetKey !== 'IN');
+    const intlBadgeMap = {
+      US: '🇺🇸 $ USD',
+      AE: '🇦🇪 AED',
+      AU: '🇦🇺 A$ AUD'
+    };
+    const shownIntlKey = targetKey !== 'IN' ? targetKey : qtLastIntlLocation;
+    btnIntl.textContent = intlBadgeMap[shownIntlKey] || '🇺🇸 $ USD';
   }
 
   const lbl = document.getElementById('qtTargetTotalLabel');
@@ -6272,15 +6284,12 @@ window.setQuotationLocation = function(locKey, opts = {}) {
   }
 
   const placeEl = document.getElementById('qtPlace');
-  if (placeEl) {
-    const knownDefaultPlaces = [
-      'Tamil Nadu',
-      'International (Export of Services)',
-      QT_LOCATION_PROFILES.US.defaultPlace,
-      QT_LOCATION_PROFILES.AU.defaultPlace,
-      QT_LOCATION_PROFILES.AE.defaultPlace
-    ];
-    if (!placeEl.value || knownDefaultPlaces.includes(placeEl.value.trim()) || placeEl.value.includes('Export of Services')) {
+  if (placeEl && !opts.keepPlaceDropdownValue) {
+    if (targetKey === 'IN') {
+      if (!placeEl.value || placeEl.value.includes('Export of Services')) {
+        placeEl.value = 'Tamil Nadu';
+      }
+    } else {
       placeEl.value = nextProf.defaultPlace;
     }
   }
@@ -6300,8 +6309,26 @@ window.setQuotationLocation = function(locKey, opts = {}) {
   }
 };
 
+window.onQuotationLocationDropdownChange = function(placeVal) {
+  const v = String(placeVal || '').toLowerCase();
+  let locKey = 'IN';
+  if (v.includes('united states') || v.includes('usa')) {
+    locKey = 'US';
+  } else if (v.includes('dubai') || v.includes('uae') || v.includes('arab emirates')) {
+    locKey = 'AE';
+  } else if (v.includes('australia')) {
+    locKey = 'AU';
+  }
+  window.setQuotationLocation(locKey, { keepPlaceDropdownValue: true });
+  renderVimsQuotationPreview();
+};
+
 window.setQuotationCurrency = function(newCur) {
   const c = String(newCur || 'INR').toUpperCase();
+  if (c === 'INTL') {
+    window.setQuotationLocation(qtLastIntlLocation || 'US');
+    return;
+  }
   const mapCurToLoc = { INR: 'IN', USD: 'US', AUD: 'AU', AED: 'AE' };
   window.setQuotationLocation(mapCurToLoc[c] || 'IN');
 };

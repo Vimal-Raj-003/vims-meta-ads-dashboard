@@ -227,7 +227,7 @@ const server = http.createServer(async (req, res) => {
     // 1. Public Auth Endpoints (/api/auth/*) & Build Version Check
     // ------------------------------------------------------------------------
     if (pathname === '/api/version' && method === 'GET') {
-      return sendJson(res, 200, { version: '20261203_11' });
+      return sendJson(res, 200, { version: '20261203_12' });
     }
 
     // --- Official Direct Meta Graph API Leadgen Webhook (Zero Zulip!) ---
