@@ -291,7 +291,7 @@ async function apiFetch(url, options = {}) {
   }
 }
 
-const APP_BUILD_VERSION = '20261203_10';
+const APP_BUILD_VERSION = '20261203_11';
 
 function showToast(msg, type = 'ok') {
   try {
