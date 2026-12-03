@@ -4,809 +4,1463 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VIMS Enterprise — Meta Ads Performance Marketing Dashboard</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20261203_10" />
+  <link rel="shortcut icon" href="./favicon.svg?v=20261203_10" />
+  <link rel="apple-touch-icon" href="./vims-logo.jpg?v=20261203_10" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+Tamil:wght@600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Plus+Jakarta+Sans:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Poppins:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261203_10" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 </head>
 <body>
 
   <!-- ====================================================================
-       1. AUTHENTICATION & FIRST-TIME ADMIN SETUP SCREEN
-       (No hardcoded shared credentials; binds locally to 127.0.0.1)
+       1. AUTHENTICATION SCREEN
        ==================================================================== -->
   <div id="authScreen" class="auth-screen hidden">
     <div class="auth-card">
       <div class="auth-logo">
-        <div class="auth-logo-badge">VIMS</div>
+        <img src="./vims-logo.jpg" alt="VIMS Logo" class="sidebar-logo-img" />
         <div>
-          <div style="font-weight: 800; font-size: 15px; color: #0f172a;">VIMS Enterprise</div>
-          <div style="font-size: 11.5px; color: #64748b;">Private Meta Ads Performance Dashboard</div>
+          <div style="font-weight: 800; font-size: 16px; color: #0f172a;">VIMS Enterprise</div>
+          <div style="font-size: 12px; color: #64748b;">Meta Ads Performance Dashboard</div>
         </div>
       </div>
 
-      <h2 id="authHeading" class="auth-title">Create Local Admin Account</h2>
+      <h2 id="authHeading" class="auth-title">Sign In — VIMS Enterprise</h2>
       <p id="authSubheading" class="auth-subtitle">
-        Set your private username and password for this local computer. Credentials are encrypted with scrypt and stored locally.
+        Sign in to manage your Meta Ads performance, campaigns, and customer lead follow-ups.
       </p>
 
-      <div class="tanglish-box" style="margin-bottom: 16px;">
-        <strong>Tamil / Tanglish Guide:</strong> Indha dashboard ungal computer-il mattum private-aa run aagudhu. Mudhal murai use pannumbodhu ungalukku viruppamana Username matrum Password kuduthu "Create Admin &amp; Login" click pannunga.
-      </div>
-
       <form id="authForm" style="display: flex; flex-direction: column; gap: 13px;">
-        <div id="displayNameWrap" class="filter-field">
-          <label for="authDisplayName">Your Name / Team Role</label>
-          <input id="authDisplayName" type="text" class="input" placeholder="e.g., Vimal Raj (VIMS Admin)" value="Vimal Raj" />
+        <div id="displayNameWrap" class="hidden">
+          <label for="authDisplayName" style="font-size:12px;font-weight:600;">Your Name</label>
+          <input id="authDisplayName" type="text" class="input" style="width:100%;" value="Vimal Raj M" />
         </div>
-        <div class="filter-field">
-          <label for="authUsername">Username</label>
-          <input id="authUsername" type="text" class="input" placeholder="e.g., vimsadmin" required autocomplete="username" />
+        <div>
+          <label for="authUsername" style="font-size:12px;font-weight:600;">Username / Email</label>
+          <input id="authUsername" type="text" class="input" style="width:100%;" placeholder="vims2023@gmail.com" required autocomplete="username" />
         </div>
-        <div class="filter-field">
-          <label for="authPassword">Password (min 6 characters)</label>
-          <input id="authPassword" type="password" class="input" placeholder="••••••••" required autocomplete="current-password" />
+        <div>
+          <label for="authPassword" style="font-size:12px;font-weight:600;">Password</label>
+          <input id="authPassword" type="password" class="input" style="width:100%;" placeholder="••••••••" required autocomplete="current-password" />
         </div>
         <div id="authErrorMsg" style="color: #dc2626; font-size: 12.5px; font-weight: 600;" class="hidden"></div>
-        <button id="authSubmitBtn" type="submit" class="btn btn-primary" style="height: 40px; margin-top: 4px;">
-          Create Admin &amp; Open Dashboard
+        <button id="authSubmitBtn" type="submit" class="btn btn-primary" style="width: 100%; margin-top: 4px;">
+          Open Dashboard
         </button>
       </form>
     </div>
   </div>
 
   <!-- ====================================================================
-       2. MAIN APPLICATION VIEW (Visible only when authenticated)
+       2. MAIN 5-PAGE SIDEBAR APPLICATION SHELL
        ==================================================================== -->
-  <div id="appShell" class="hidden">
+  <div id="appShell" class="app-layout hidden">
 
-    <!-- Dynamic Data Source / Blocker Banner -->
-    <div id="sourceBanner" class="source-banner hidden"></div>
-
-    <!-- Top Dark Navy Header -->
-    <header class="top-header">
-      <div class="top-header-row">
-        <div class="brand-group">
-          <div class="brand-mark">VIMS</div>
-          <div class="brand-titles">
-            <h1>VIMS Enterprise — Meta Performance Marketing Dashboard</h1>
-            <div class="brand-meta">
-              <span id="hdrAccountName" class="meta-pill">Ad Account: Not Selected</span>
-              <span id="hdrPageName" class="meta-pill">Page: None</span>
-              <span id="hdrCurrencyTz" class="meta-pill">INR • Asia/Kolkata</span>
-              <span id="hdrConnStatus" class="meta-pill">
-                <span class="status-dot amber"></span> Checking connection...
-              </span>
-              <span id="hdrLastSync" class="meta-pill">Last Sync: Never</span>
+    <!-- LEFT DARK SIDEBAR (Collapsible Icon Rail + 6 Pages) -->
+    <aside class="sidebar" id="mainSidebar" onmouseenter="expandSidebarOnHover()" onmouseleave="collapseSidebarOnLeave()">
+      <div>
+        <div class="sidebar-brand" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <img src="./vims-logo.jpg" alt="VIMS Enterprise Logo" class="sidebar-logo-img" style="cursor:pointer;" onclick="toggleSidebarCollapse()" title="Click to Collapse / Expand Sidebar" />
+            <div class="sidebar-brand-text">
+              <div class="sidebar-brand-title">VIMS</div>
+              <div class="sidebar-brand-sub">Enterprise</div>
             </div>
           </div>
+          <button
+            id="btnSidebarCollapse"
+            type="button"
+            onclick="toggleSidebarCollapse()"
+            class="sidebar-collapse-btn"
+            title="Collapse / Expand Sidebar"
+          >«</button>
         </div>
 
-        <div class="header-actions">
-          <!-- Multi-Ad-Account Switcher (Supports all N Ad Accounts in Meta Ads Manager) -->
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <label for="topAdAccountSelect" style="font-size: 11.5px; color: #cbd5e1; font-weight: 600;">Ad Account:</label>
-            <select id="topAdAccountSelect" class="select" style="height: 34px; background: #1e293b; color: #38bdf8; border-color: #475569; font-weight: 700; max-width: 240px;">
-              <option value="">All Discovered Accounts</option>
-            </select>
-          </div>
-
-          <!-- Data Source Switcher (Strictly keeps Connected Meta API, Uploaded Reports, and Demo Mode separate) -->
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <label for="dataSourceSelect" style="font-size: 11.5px; color: #cbd5e1; font-weight: 600;">Source:</label>
-            <select id="dataSourceSelect" class="select" style="height: 34px; background: #1e293b; color: #fff; border-color: #475569; font-weight: 600;">
-              <option value="meta_api">1. Connected Meta API (Live)</option>
-              <option value="uploaded_report">2. Uploaded Reports (CSV/XLSX)</option>
-              <option value="demo_mode">3. Separate Demo Mode (Sample Data)</option>
-            </select>
-          </div>
-
-          <button id="btnOpenMetaSetup" class="btn btn-ghost-dark" type="button">
-            ⚙ Connect Meta Account
+        <nav class="sidebar-nav">
+          <button type="button" class="nav-item active" data-nav-page="overview" onclick="switchSidebarPage('overview')" title="Overview">
+            <span class="nav-icon">🏠</span>
+            <span class="nav-label">Overview</span>
           </button>
-          <button id="btnOpenUploadModal" class="btn btn-ghost-dark" type="button">
-            ↑ Upload Report (CSV/XLSX)
+          <button type="button" class="nav-item" data-nav-page="ads" onclick="switchSidebarPage('ads')" title="Ads performance">
+            <span class="nav-icon">📊</span>
+            <span class="nav-label">Ads performance</span>
           </button>
-          <button id="btnRefreshSync" class="btn btn-primary" type="button">
-            ↻ Refresh Meta Data
+          <button type="button" class="nav-item" data-nav-page="leads" onclick="switchSidebarPage('leads')" title="Leads &amp; follow-up">
+            <span class="nav-icon">👥</span>
+            <span class="nav-label">Leads &amp; follow-up</span>
           </button>
-          <button id="btnDownloadExcel" class="btn btn-success" type="button">
-            ⬇ Download Excel (.xlsx)
+          <button type="button" class="nav-item" data-nav-page="icp" onclick="switchSidebarPage('icp')" title="ICP — Spoken Leads &amp; Complete Customer Journey">
+            <span class="nav-icon">🎯</span>
+            <span class="nav-label">ICP</span>
           </button>
-          <button id="btnLogout" class="btn btn-ghost-dark btn-sm" type="button" title="Sign Out">
-            Logout
+          <button type="button" class="nav-item" data-nav-page="marketing" onclick="switchSidebarPage('marketing')" title="Performance marketing (Codex AI &amp; CPL Planner)">
+            <span class="nav-icon">🚀</span>
+            <span class="nav-label">Performance marketing</span>
           </button>
-        </div>
+          <button type="button" class="nav-item" data-nav-page="reports" onclick="switchSidebarPage('reports')" title="Reports">
+            <span class="nav-icon">📄</span>
+            <span class="nav-label">Reports</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-page="settings" onclick="switchSidebarPage('settings')" title="Settings">
+            <span class="nav-icon">⚙️</span>
+            <span class="nav-label">Settings</span>
+          </button>
+        </nav>
       </div>
-    </header>
 
-    <!-- Sticky Filter Bar -->
-    <section class="filter-bar">
-      <div class="filter-bar-inner">
-        <div class="filter-group">
-          <div class="filter-field">
-            <label>Reporting Period Preset</label>
-            <div class="preset-pills" id="presetPills">
-              <button type="button" class="preset-pill" data-preset="today">Today</button>
-              <button type="button" class="preset-pill" data-preset="yesterday">Yesterday</button>
-              <button type="button" class="preset-pill" data-preset="last_7d">Last 7 Days</button>
-              <button type="button" class="preset-pill active" data-preset="last_30d">Last 30 Days</button>
-              <button type="button" class="preset-pill" data-preset="this_month">This Month</button>
-              <button type="button" class="preset-pill" data-preset="custom">Custom Range</button>
-            </div>
-          </div>
-
-          <div id="customDateWrap" class="filter-group hidden">
-            <div class="filter-field">
-              <label for="filterStartDate">Start Date</label>
-              <input id="filterStartDate" type="date" class="input" />
-            </div>
-            <div class="filter-field">
-              <label for="filterEndDate">End Date</label>
-              <input id="filterEndDate" type="date" class="input" />
-            </div>
-            <button id="btnApplyCustomDates" type="button" class="btn btn-primary btn-sm" style="height: 36px;">Apply</button>
-          </div>
-
-          <div class="filter-field">
-            <label for="filterPlatform">Platform Breakdown</label>
-            <select id="filterPlatform" class="select">
-              <option value="all">All Placements (FB + IG)</option>
-              <option value="facebook">Facebook Only</option>
-              <option value="instagram">Instagram Only</option>
-            </select>
-          </div>
-
-          <div class="filter-field">
-            <label for="filterStatus">Delivery Status</label>
-            <select id="filterStatus" class="select">
-              <option value="ALL">All Statuses (Incl. Historical)</option>
-              <option value="ACTIVE">Active Now</option>
-              <option value="PAUSED">Paused</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="ARCHIVED">Archived</option>
-            </select>
-          </div>
-
-          <div class="filter-field">
-            <label for="filterCampaign">Campaign Filter</label>
-            <select id="filterCampaign" class="select" style="max-width: 240px;">
-              <option value="">All Campaigns</option>
-            </select>
-          </div>
-
-          <div class="filter-field">
-            <label for="filterAd">Individual Ad Filter</label>
-            <select id="filterAd" class="select" style="max-width: 240px;">
-              <option value="">All Individual Ads</option>
-            </select>
+      <div class="sidebar-footer">
+        <div class="admin-user-pill">
+          <span class="admin-avatar">👤</span>
+          <div class="sidebar-brand-text">
+            <div id="sidebarAdminName" style="font-size:12.5px;font-weight:700;color:#fff;">Admin</div>
+            <div style="font-size:10.5px;color:#94a3b8;">vims2023@gmail.com</div>
           </div>
         </div>
-
-        <div class="filter-group">
-          <div class="filter-field">
-            <label for="filterSearch">Search Campaign / Ad / ID</label>
-            <input id="filterSearch" type="search" name="vims_campaign_search_filter_box" autocomplete="off" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly');" class="input" placeholder="Search name, copy, ID..." style="width: 210px;" />
-          </div>
-          <button id="btnResetFilters" type="button" class="btn btn-outline">Reset</button>
-        </div>
+        <button id="btnLogout" type="button" class="btn btn-sm sidebar-brand-text" style="background:rgba(255,255,255,0.1);color:#cbd5e1;height:26px;padding:0 8px;font-size:10.5px;" title="Sign out">
+          Exit
+        </button>
       </div>
-    </section>
+    </aside>
 
-    <!-- Main Single-Page Overview Container -->
-    <main class="main-container">
+    <!-- RIGHT CONTENT AREA -->
+    <div class="content-area" onmouseenter="collapseSidebarOnLeave()">
 
-      <!-- Reporting Context, Attribution & Data Coverage Strip -->
-      <div class="context-strip">
-        <div>
-          <strong>Selected Reporting Window:</strong> <span id="ctxDateWindow">—</span>
-          &nbsp;|&nbsp;
-          <strong>Comparison Window:</strong> <span id="ctxPrevWindow">—</span>
-          &nbsp;|&nbsp;
-          <strong>Attribution:</strong> <span id="ctxAttribution">7-day click / 1-day view</span>
+      <!-- SHARED PAGE TITLE & SINGLE-LINE COMPACT TOP BAR -->
+      <div class="page-title-row" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:8px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0;">
+          <h1 id="mainPageTitle" style="font-size:18px;white-space:nowrap;margin:0;">Overview</h1>
+          <div id="mainPageSubtitle" class="page-title-sub hidden"></div>
+
+          <!-- Compact Single-Line Controls -->
+          <div id="sharedTopControlBar" style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;">
+            <div class="control-pill-wrap" style="height:28px;padding:0 8px;">
+              <span class="meta-blue-icon" style="font-size:12px;">∞</span>
+              <select id="topAdAccountSelect" class="control-select" style="font-size:11.5px;" title="Ad Account">
+                <option value="act_1717025589122647">BEE</option>
+              </select>
+            </div>
+
+            <div class="control-pill-wrap" style="height:28px;padding:0 8px;">
+              <select id="topDatePresetSelect" class="control-select" style="font-size:11.5px;" title="Reporting Period">
+                <option value="last_30d" selected>Last 30 days</option>
+                <option value="today">Today</option>
+                <option value="last_30d_today">30 Days + Today</option>
+                <option value="last_7d">Last 7 days</option>
+                <option value="yesterday">Yesterday</option>
+              </select>
+            </div>
+
+            <div class="control-pill-wrap" style="height:28px;padding:0 8px;">
+              <select id="filterPlatform" class="control-select" style="font-size:11.5px;" title="Filter Placement">
+                <option value="all">FB + IG</option>
+                <option value="facebook">Facebook</option>
+                <option value="instagram">Instagram</option>
+              </select>
+            </div>
+
+            <button id="btnRefreshSync" type="button" class="hidden" title="Refresh">↻</button>
+
+            <button id="btnDownloadExcel" type="button" class="btn btn-primary btn-sm" style="height:28px;padding:0 10px;font-size:11.5px;" onclick="openExcelChoiceModal()">
+              📊 Excel
+            </button>
+          </div>
         </div>
-        <div id="ctxCoverageNote" style="color: #1e40af; font-weight: 600;"></div>
+
+        <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+          <span
+            id="topLiveStatusBadge"
+            title="Live Connected"
+            style="width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 0 2px rgba(16,185,129,0.22);display:inline-block;flex-shrink:0;"
+          ></span>
+          <button
+            id="btnThemeToggle"
+            type="button"
+            onclick="toggleDashboardTheme()"
+            class="btn btn-outline btn-sm"
+            style="width:34px;height:34px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;"
+            title="Switch Light / Dark Mode"
+            aria-label="Switch Light / Dark Mode"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button id="btnTopLiveSyncNow" type="button" class="hidden" style="display:none !important;" onclick="triggerLiveFacebookSync(this)"></button>
+        </div>
+        <div id="hdrCurrencyTz" class="hidden"></div>
       </div>
 
       <!-- ==================================================================
-           SECTION A: 10 SUMMARY CARDS (Live Status vs Today vs Selected Period)
+           PAGE 1: OVERVIEW ("Overview")
            ================================================================== -->
-      <section>
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">Executive Summary Metrics</h2>
-            <p class="section-subtitle">
-              Current active counts and today's spending are separated from historical totals for your selected period. Aggregate CPL and CTR are calculated strictly from period totals.
-            </p>
-          </div>
-        </div>
+      <div id="pageViewOverview" class="page-section">
 
-        <div class="kpi-grid">
-          <!-- 1. Active Campaigns Now -->
-          <div class="kpi-card status-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Active Campaigns Now</span>
-              <span class="kpi-scope-tag">Live Status</span>
-            </div>
-            <div id="kpiActiveCampaigns" class="kpi-value">0</div>
-            <div id="kpiTotalCampaignsSub" class="kpi-help">Out of 0 total stored campaigns (incl. paused/completed)</div>
-          </div>
-
-          <!-- 2. Active Individual Ads Now -->
-          <div class="kpi-card status-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Active Individual Ads Now</span>
-              <span class="kpi-scope-tag">Live Status</span>
-            </div>
-            <div id="kpiActiveAds" class="kpi-value">0</div>
-            <div id="kpiTotalAdsSub" class="kpi-help">Counted separately • 0 total stored ads</div>
-          </div>
-
-          <!-- 3. Today's Actual Ad Spend -->
-          <div class="kpi-card today-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Today's Actual Ad Spend</span>
-              <span id="kpiTodayDateTag" class="kpi-scope-tag">Today</span>
-            </div>
-            <div id="kpiTodaySpend" class="kpi-value">₹0.00</div>
-            <div id="kpiTodayLeadsSub" class="kpi-help">Today's Form Leads: 0 (CPL: — / No leads)</div>
-          </div>
-
-          <!-- 4. Actual Spend for Selected Period -->
-          <div class="kpi-card period-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Actual Spend (Selected Period)</span>
-              <span class="kpi-scope-tag">Selected Period</span>
-            </div>
-            <div id="kpiPeriodSpend" class="kpi-value">₹0.00</div>
-            <div id="kpiPeriodSpendDelta" class="kpi-help">Actual billed expenditure</div>
-          </div>
-
-          <!-- 5. Reach -->
-          <div class="kpi-card period-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Reach (Unique People)</span>
-              <span class="kpi-scope-tag">Selected Period</span>
-            </div>
-            <div id="kpiPeriodReach" class="kpi-value">—</div>
-            <div id="kpiPeriodReachNote" class="kpi-help">Unique people who saw your ads at least once</div>
-          </div>
-
-          <!-- 6. Impressions -->
-          <div class="kpi-card period-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Impressions (Total Views)</span>
-              <span class="kpi-scope-tag">Selected Period</span>
-            </div>
-            <div id="kpiPeriodImpressions" class="kpi-value">0</div>
-            <div class="kpi-help">Total times ads were displayed on screen (includes repeat views)</div>
-          </div>
-
-          <!-- 7. Link Clicks -->
-          <div class="kpi-card period-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Link Clicks</span>
-              <span class="kpi-scope-tag">Selected Period</span>
-            </div>
-            <div id="kpiPeriodLinkClicks" class="kpi-value">0</div>
-            <div id="kpiPeriodCtrCpcSub" class="kpi-help">Link CTR: — | Link CPC: —</div>
-          </div>
-
-          <!-- 8. Reported Form Leads -->
-          <div class="kpi-card period-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Reported Form Leads</span>
-              <span class="kpi-scope-tag">Ad Metrics</span>
-            </div>
-            <div id="kpiPeriodFormLeads" class="kpi-value">0</div>
-            <div id="kpiPeriodLeadsDelta" class="kpi-help">Instant Form enquiries attributed to ads in period</div>
-          </div>
-
-          <!-- 9. Cost Per Form Lead -->
-          <div class="kpi-card period-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Cost Per Form Lead (CPL)</span>
-              <span class="kpi-scope-tag">Total Spend ÷ Leads</span>
-            </div>
-            <div id="kpiPeriodCpl" class="kpi-value">— / No leads</div>
-            <div id="kpiPeriodCplDelta" class="kpi-help">Calculated from matching period totals (never averaged)</div>
-          </div>
-
-          <!-- 10. Planned Budget Remaining -->
-          <div class="kpi-card budget-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Planned Budget Remaining</span>
-              <span class="kpi-scope-tag">Your Plan</span>
-            </div>
-            <div id="kpiPlannedRemaining" class="kpi-value">No Plan Set</div>
-            <div id="kpiPlannedSub" class="kpi-help">
-              <a href="#financialSection" style="color: #1d4ed8; font-weight: 600; text-decoration: none;">Manage spending plan ↓</a>
+        <!-- 4 Compact Top KPI Cards: 1) Today Spend, 2) Available Balance, 3) Total Ads Spend, 4) Active Ads -->
+        <div class="overview-kpi-grid">
+          <div class="ov-kpi-card" onclick="switchSidebarPage('ads')" style="cursor:pointer;">
+            <div style="flex:1;">
+              <div class="ov-kpi-label">Today Spend</div>
+              <div id="kpiTodaySpend" class="ov-kpi-val">₹36.57</div>
+              <div id="kpiSpendSubLine" class="ov-kpi-sub">Left: ₹613.43 / ₹650</div>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- ==================================================================
-           SECTION B: DAILY PERFORMANCE CHARTS (Spend, Form Leads, Cost Per Lead)
-           ================================================================== -->
-      <section>
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">Daily Performance Trends &amp; Period Comparison</h2>
-            <p class="section-subtitle" id="chartComparisonSubtitle">
-              Comparing daily progression against previous equivalent period. Days with zero leads show a gap on the Cost Per Lead chart rather than a misleading ₹0 cost.
-            </p>
+          <div class="ov-kpi-card" onclick="openAdSpendBreakdownModal('billing')" style="cursor:pointer;">
+            <div style="flex:1;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="ov-kpi-label" style="margin:0;">Available Balance</span>
+                <span id="kpiFundsBadge" style="font-size:9.5px;font-weight:800;padding:1px 6px;border-radius:4px;">LIVE</span>
+              </div>
+              <div id="kpiPlannedRemaining" class="ov-kpi-val">₹351.51</div>
+              <div id="kpiPlannedSub" class="ov-kpi-sub">Net: ₹132.18 • Bill: ₹185.87</div>
+            </div>
           </div>
-          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer;">
-            <input id="togglePrevComparison" type="checkbox" checked />
-            Overlay Previous Equivalent Period (Dashed Line)
-          </label>
-        </div>
 
-        <div class="charts-grid">
-          <div class="chart-card">
-            <div class="chart-header">
-              <span class="chart-title">1. Daily Actual Ad Spend</span>
-              <div class="chart-legend">
-                <span><span class="legend-swatch" style="background: #1d4ed8;"></span>Current</span>
-                <span><span class="legend-swatch" style="background: #94a3b8;"></span>Previous</span>
+          <div class="ov-kpi-card" onclick="switchSidebarPage('ads')" style="cursor:pointer;">
+            <div style="flex:1;">
+              <div class="ov-kpi-label">Total Ads Spend</div>
+              <div id="kpiPeriodSpend" class="ov-kpi-val">₹4,361.97</div>
+              <div id="kpiPeriodCpl" class="ov-kpi-sub">Yesterday: ₹651.23</div>
+            </div>
+          </div>
+
+          <div class="ov-kpi-card" style="cursor:default;">
+            <div style="flex:1;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                <span class="ov-kpi-label" style="margin:0;">Running Ads</span>
+                <span onclick="switchSidebarPage('ads')" style="font-size:11px;font-weight:800;color:var(--primary);cursor:pointer;">View Ads →</span>
+              </div>
+              <div id="kpiPeriodFormLeads" class="ov-kpi-val" onclick="switchSidebarPage('ads')" style="cursor:pointer;">6 / 10 Ads</div>
+              <div id="kpiTodayLeadsSub" class="ov-kpi-sub" style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
+                <button type="button" onclick="openOverviewChannelSheet('website')" style="border:1px solid var(--primary);background:var(--primary-soft);color:var(--primary);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Click to view Website Ad Customers">🌐 Website (<span id="ovBtnWebsiteLeadsCount">0</span>)</button>
+                <button type="button" onclick="openOverviewChannelSheet('whatsapp')" style="border:1px solid #059669;background:rgba(5,150,105,0.12);color:#059669;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Click to view WhatsApp Customers">💬 WhatsApp (<span id="ovBtnWhatsappLeadsCount">0</span>)</button>
               </div>
             </div>
-            <div id="chartSpendWrap" class="chart-svg-wrap"></div>
           </div>
+        </div>
 
-          <div class="chart-card">
-            <div class="chart-header">
-              <span class="chart-title">2. Daily Reported Form Leads</span>
-              <div class="chart-legend">
-                <span><span class="legend-swatch" style="background: #059669;"></span>Current</span>
-                <span><span class="legend-swatch" style="background: #94a3b8;"></span>Previous</span>
+        <!-- Hidden Ribbon IDs for JS compatibility (Removed visual ribbon row to save vertical space) -->
+        <div class="hidden">
+          <strong id="kpiActiveCampaigns">6</strong>
+          <strong id="kpiActiveAds">6</strong>
+          <strong id="kpiPeriodReach">78.7K</strong>
+          <strong id="kpiPeriodLinkClicks">708</strong>
+        </div>
+
+        <!-- Middle 2-Column Section: Left = Compact Main Performance Chart | Right = Spending Donut with Top Ad Selector -->
+        <div class="overview-mid-grid" style="margin-bottom:10px;">
+          <div class="white-card" style="padding:12px 16px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:10px;margin-bottom:8px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0;">
+                <span id="overviewMainChartBigVal" style="font-size:21px;font-weight:900;letter-spacing:-0.02em;white-space:nowrap;">₹4,590.37</span>
+                <span id="overviewMainChartBadge" style="background:rgba(158,240,26,0.16);color:#9ef01a;border:1px solid rgba(158,240,26,0.34);font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;">▲ Today: ₹313.62</span>
+                <span id="overviewTrendDateNote" style="font-size:11px;color:#8f988e;font-weight:600;white-space:nowrap;"></span>
+              </div>
+              <div class="seg-tabs" style="padding:2px;flex-shrink:0;">
+                <button type="button" class="seg-tab active" id="ovChartModeSpendBtn" onclick="setOverviewChartMode('spend')" style="padding:4px 10px;font-size:11px;">Daily Spend (₹)</button>
+                <button type="button" class="seg-tab" id="ovChartModeLeadsBtn" onclick="setOverviewChartMode('leads')" style="padding:4px 10px;font-size:11px;">Daily Leads</button>
+                <button type="button" class="seg-tab" id="ovChartModeAdsBtn" onclick="setOverviewChartMode('ads')" style="padding:4px 10px;font-size:11px;">Per-Ad Spend</button>
               </div>
             </div>
-            <div id="chartLeadsWrap" class="chart-svg-wrap"></div>
+
+            <!-- Compact Full-Width Reference-Style Chart Canvas -->
+            <div id="chartSpendWrap" style="width:100%;min-height:172px;"></div>
+            <div id="chartLeadsWrap" class="hidden"></div>
+            <span id="trendSpendPeakLabel" class="hidden"></span>
+            <span id="trendLeadsPeakLabel" class="hidden"></span>
           </div>
 
-          <div class="chart-card">
-            <div class="chart-header">
-              <span class="chart-title">3. Daily Cost Per Form Lead (CPL)</span>
-              <div class="chart-legend">
-                <span><span class="legend-swatch" style="background: #d97706;"></span>Current CPL</span>
-                <span><span class="legend-swatch" style="background: #94a3b8;"></span>Previous</span>
+          <div class="right-stack">
+            <!-- Spending Donut Breakdown Card (Ad Selector placed right next to Last 30 Days at top!) -->
+            <div class="white-card" style="padding:12px 16px;height:100%;display:flex;flex-direction:column;justify-content:space-between;">
+              <div class="card-head-row" style="margin-bottom:6px;gap:6px;flex-wrap:nowrap;">
+                <span class="card-head-title" style="font-size:14px;">Spending</span>
+                <div style="display:flex;align-items:center;gap:5px;min-width:0;">
+                  <select
+                    id="overviewSpendingAdSelect"
+                    class="select"
+                    style="height:24px;padding:0 6px;font-size:10.5px;font-weight:700;max-width:138px;border-radius:6px;"
+                    onchange="selectOverviewSpendingAd(Number(this.value))"
+                    title="Select Ad to view its spend in Donut"
+                  ></select>
+                  <span id="overviewSpendingTopPill" style="background:#9ef01a;color:#090c08;font-size:10px;font-weight:800;padding:3px 8px;border-radius:6px;white-space:nowrap;">30 Days</span>
+                </div>
+              </div>
+              <div id="overviewSpendingDonutWrap"></div>
+              <div id="overviewAttentionList" class="hidden"></div>
+            </div>
+
+            <!-- Hidden IDs for JS compatibility -->
+            <div class="hidden">
+              <div id="overviewFundsValue"></div>
+              <div id="overviewFundsSub"></div>
+              <table><tbody id="overviewGlanceTableBody"></tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom 2-Column Visual Charts Section: Left = Campaigns / Ad Sets / Ads Visual Chart | Right = Leads & CPL Comparison Chart -->
+        <div class="overview-mid-grid" style="grid-template-columns:1.35fr 1fr;margin-bottom:0;">
+
+          <!-- Bottom-Left: Facebook Campaigns, Ad Sets & Ads Visual Chart + Quick Add -->
+          <div class="white-card" style="padding:12px 16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="card-head-title" style="font-size:14px;">Facebook Campaigns &amp; Ad Sets Chart</span>
+                <span id="ovEntityChartSubBadge" style="font-size:10.5px;color:#9ef01a;font-weight:700;">Live Meta Ads</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <div class="seg-tabs" style="padding:2px;">
+                  <button type="button" class="seg-tab active" id="ovEntityTabCampaigns" onclick="setOverviewBottomEntityLevel('campaigns')" style="padding:3px 9px;font-size:11px;">Campaigns</button>
+                  <button type="button" class="seg-tab" id="ovEntityTabAdsets" onclick="setOverviewBottomEntityLevel('adsets')" style="padding:3px 9px;font-size:11px;">Ad Sets</button>
+                  <button type="button" class="seg-tab" id="ovEntityTabAds" onclick="setOverviewBottomEntityLevel('ads')" style="padding:3px 9px;font-size:11px;">Ads</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;color:#9ef01a;border-color:rgba(158,240,26,0.35);" onclick="toggleOverviewAddEntityBar()">+ Add</button>
               </div>
             </div>
-            <div id="chartCplWrap" class="chart-svg-wrap"></div>
-          </div>
-        </div>
-      </section>
 
-      <!-- ==================================================================
-           SECTION C: 4 SEPARATE FINANCIAL FIGURES & PLANNED BUDGET MANAGER
-           ================================================================== -->
-      <section id="financialSection">
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">Financial Clarity — Four Strictly Separate Concepts</h2>
-            <p class="section-subtitle">
-              We never confuse Meta's configured budget or your manual spending plan with actual ad spend or verified Meta wallet funds.
-            </p>
-          </div>
-          <button id="btnOpenBudgetModal" type="button" class="btn btn-outline">
-            + Enter / Manage Planned Budget
-          </button>
-        </div>
+            <!-- Collapsible Quick-Add Campaign / Ad Set / Ad Bar on Overview -->
+            <div id="ovQuickAddEntityBar" class="hidden" style="display:grid;grid-template-columns:0.85fr 1.3fr 0.8fr 0.9fr auto;gap:6px;margin-bottom:8px;padding:7px 9px;border-radius:8px;background:#171b17;border:1px solid #272e26;">
+              <select id="ovAddEntityType" class="select" style="height:26px;font-size:11px;">
+                <option value="Campaign">Campaign</option>
+                <option value="Ad Set">Ad Set</option>
+                <option value="Ad">Ad</option>
+              </select>
+              <input id="ovAddEntityName" type="text" class="input" placeholder="Name (e.g. Hospital Lead Campaign)" style="height:26px;font-size:11px;" />
+              <input id="ovAddEntityBudget" type="number" class="input" placeholder="Budget ₹/day" value="200" style="height:26px;font-size:11px;" />
+              <select id="ovAddEntityObjective" class="select" style="height:26px;font-size:11px;">
+                <option value="Instant Form Leads">Instant Form Leads</option>
+                <option value="WhatsApp Leads">WhatsApp Leads</option>
+                <option value="Website Leads">Website Leads</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" style="height:26px;padding:0 10px;font-size:11px;" onclick="addCustomOverviewEntity()">Save</button>
+            </div>
 
-        <div class="financial-grid">
-          <!-- Concept 1 -->
-          <div class="fin-card">
-            <span class="fin-card-num">Concept 1 • Meta Configured Limit</span>
-            <h3>Meta Campaign / Ad Set Budget</h3>
-            <div class="fin-stat-row">
-              <span>Active Daily Budgets Sum:</span>
-              <strong id="finMetaDailyBudget">₹0.00 / day</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Active Lifetime Budgets Sum:</span>
-              <strong id="finMetaLifetimeBudget">₹0.00</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Active Campaigns Count:</span>
-              <strong id="finMetaActiveCampCount">0</strong>
-            </div>
-            <p class="fin-note">Configured spending cap in Meta Ads Manager. This is a limit, not actual money spent.</p>
+            <!-- Visual Bar Chart of Campaigns / Ad Sets / Ads -->
+            <div id="overviewBottomEntityChartWrap" style="min-height:175px;"></div>
           </div>
 
-          <!-- Concept 2 -->
-          <div class="fin-card">
-            <span class="fin-card-num">Concept 2 • Billed Delivery</span>
-            <h3>Actual Advertising Spend</h3>
-            <div class="fin-stat-row">
-              <span>Today's Actual Spend:</span>
-              <strong id="finActualTodaySpend">₹0.00</strong>
+          <!-- Bottom-Right: Leads vs Cost Per Lead (CPL) & Platform Visual Chart -->
+          <div class="white-card" style="padding:12px 16px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div class="card-head-row" style="margin-bottom:8px;">
+              <span class="card-head-title" style="font-size:14px;">Leads &amp; Cost Per Lead (CPL) Chart</span>
+              <span style="font-size:10.5px;color:#8f988e;font-weight:600;">By Campaign / Ad</span>
             </div>
-            <div class="fin-stat-row">
-              <span>Selected Period Actual Spend:</span>
-              <strong id="finActualPeriodSpend" style="color: #1d4ed8;">₹0.00</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Lifetime Account Spend:</span>
-              <strong id="finActualLifetimeSpend">—</strong>
-            </div>
-            <p class="fin-note">Exact reported expenditure from Meta Insights for delivered impressions/clicks.</p>
+            <div id="overviewBottomLeadsCplChartWrap" style="min-height:175px;"></div>
           </div>
 
-          <!-- Concept 3 -->
-          <div class="fin-card">
-            <span class="fin-card-num">Concept 3 • Internal VIMS Plan</span>
-            <h3>My Manually Entered Spending Plan</h3>
-            <div class="fin-stat-row">
-              <span>Active Plan &amp; Scope:</span>
-              <strong id="finPlanName">None</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Planned Amount:</span>
-              <strong id="finPlanAmount">—</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Actual Spend in Plan Scope:</span>
-              <strong id="finPlanActualSpend">—</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Remaining Planned Budget:</span>
-              <strong id="finPlanRemaining">—</strong>
-            </div>
-            <p class="fin-note" id="finPlanStatusNote">Click "+ Enter / Manage Planned Budget" to set a budget for any date range or campaign.</p>
-          </div>
-
-          <!-- Concept 4 -->
-          <div class="fin-card">
-            <span class="fin-card-num">Concept 4 • Verified Meta Billing</span>
-            <h3>Verified Meta Billing &amp; Funds</h3>
-            <div class="fin-stat-row">
-              <span>Verified Available Prepaid Funds:</span>
-              <strong id="finVerifiedAvailableFunds">Unavailable from connected data</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Verified Amount Owed (Unpaid Balance):</span>
-              <strong id="finVerifiedAmountOwed" style="color: #b45309;">Unavailable from connected data</strong>
-            </div>
-            <div class="fin-stat-row">
-              <span>Funding Source Info:</span>
-              <strong id="finFundingSource">—</strong>
-            </div>
-            <p class="fin-note" id="finBillingVerificationNote">We never infer Meta wallet balance from your planned budget.</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================================================================
-           SECTION D: CAMPAIGN & INDIVIDUAL AD PERFORMANCE TABLES
-           ================================================================== -->
-      <section class="card-panel">
-        <div class="card-panel-header">
-          <div>
-            <h2 class="section-title">Campaign &amp; Individual Ad Performance</h2>
-            <p class="section-subtitle">
-              Includes active, paused, completed, and archived items with historical metrics preserved. Click any Individual Ad row to inspect its creative preview, ad copy, CTA, and daily breakdown.
-            </p>
-          </div>
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <div class="tab-group">
-              <button id="tabBtnAds" type="button" class="tab-btn active">Individual Ads View (<span id="countAdsTab">0</span>)</button>
-              <button id="tabBtnCampaigns" type="button" class="tab-btn">Campaigns View (<span id="countCampaignsTab">0</span>)</button>
-            </div>
-          </div>
         </div>
 
-        <!-- Individual Ads Table -->
-        <div id="adsTableWrap" class="table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ON / OFF Switch</th>
-                <th data-sort-ads="name">Individual Ad &amp; Creative</th>
-                <th data-sort-ads="campaignName">Campaign / Ad Set</th>
-                <th data-sort-ads="todaySpend" class="num">1-Day (Today) Spend &amp; Reach</th>
-                <th data-sort-ads="spend" class="num">Total Period Spend ▾</th>
-                <th data-sort-ads="reach" class="num">Period Reach</th>
-                <th data-sort-ads="impressions" class="num">Impressions</th>
-                <th data-sort-ads="linkClicks" class="num">Link Clicks (CTR)</th>
-                <th data-sort-ads="formLeads" class="num">Form Leads</th>
-                <th data-sort-ads="cpl" class="num">Cost / Lead (CPL)</th>
-                <th class="num">Objective Result &amp; CPR</th>
-              </tr>
-            </thead>
-            <tbody id="adsTableBody"></tbody>
-            <tfoot id="adsTableFoot"></tfoot>
-          </table>
-        </div>
-
-        <!-- Campaigns Table -->
-        <div id="campaignsTableWrap" class="table-scroll hidden">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ON / OFF Switch</th>
-                <th data-sort-camps="name">Meta Campaign Name &amp; ID</th>
-                <th data-sort-camps="objectiveLabel">Objective</th>
-                <th data-sort-camps="dailyBudget" class="num">Daily Budget &amp; Balance</th>
-                <th data-sort-camps="todaySpend" class="num">1-Day (Today) Spend &amp; Reach</th>
-                <th data-sort-camps="spend" class="num">Total Period Spend ▾</th>
-                <th data-sort-camps="reach" class="num">Period Reach</th>
-                <th data-sort-camps="impressions" class="num">Impressions</th>
-                <th data-sort-camps="linkClicks" class="num">Link Clicks (CTR)</th>
-                <th data-sort-camps="formLeads" class="num">Form Leads</th>
-                <th data-sort-camps="cpl" class="num">Cost / Lead (CPL)</th>
-                <th class="num">Primary Result &amp; CPR</th>
-              </tr>
-            </thead>
-            <tbody id="campaignsTableBody"></tbody>
-            <tfoot id="campaignsTableFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <!-- ==================================================================
-           SECTION E: "WHAT NEEDS ATTENTION?" PERFORMANCE ANALYSIS
-           ================================================================== -->
-      <section class="card-panel">
-        <div class="card-panel-header">
-          <div>
-            <h2 class="section-title">What Needs Attention? — Explainable Performance Analysis</h2>
-            <p class="section-subtitle">
-              Observed facts are separated from possible explanations. Read-only recommendations never automatically edit or pause your advertisements.
-            </p>
-          </div>
-          <button id="btnOpenTargetsModal" type="button" class="btn btn-outline btn-sm">
-            ⚙ Configure Review Targets (Target CPL / CTR)
-          </button>
-        </div>
-
-        <div id="attentionContainer" class="attention-grid"></div>
-      </section>
-
-      <!-- ==================================================================
-           SECTION F: LEADS & FOLLOW-UP TRACKING + 3-WAY RECONCILIATION
-           ================================================================== -->
-      <section class="card-panel">
-        <div class="card-panel-header">
-          <div>
-            <h2 class="section-title">Leads &amp; Follow-up Tracking (Enquiries vs Qualified Customers)</h2>
-            <p class="section-subtitle">
-              Local follow-up statuses, assignees, notes, and next follow-up dates are preserved safely in SQLite across all Meta data refreshes.
-            </p>
-          </div>
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <select id="leadStatusFilter" class="select btn-sm" style="height: 32px;">
-              <option value="ALL">All Follow-up Statuses</option>
-              <option value="New">New (Uncontacted)</option>
-              <option value="Contacted">Contacted</option>
-              <option value="Interested">Interested</option>
-              <option value="Demo Scheduled">Demo Scheduled</option>
-              <option value="Won">Won (Converted Customer)</option>
-              <option value="Lost">Lost</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- 3-Way Lead Count Reconciliation Strip -->
-        <div class="reconcile-grid">
-          <div class="reconcile-box">
-            <h4>1. Leads Reported in Advertising Metrics</h4>
-            <div id="recAdMetricLeads" class="reconcile-val">0</div>
-            <div class="reconcile-sub">Counted by ad interaction date in Meta Insights (7d click / 1d view)</div>
-          </div>
-          <div class="reconcile-box">
-            <h4>2. Lead Contact Records Successfully Retrieved</h4>
-            <div id="recRetrievedLeads" class="reconcile-val">0</div>
-            <div id="recDiscrepancyNote" class="reconcile-sub">Filtered by actual form submission timestamp</div>
-          </div>
-          <div class="reconcile-box">
-            <h4>3. Team Qualified &amp; Recorded Won Customers</h4>
-            <div id="recQualifiedLeads" class="reconcile-val">0 Qualified (0 Won)</div>
-            <div id="recRevenueSub" class="reconcile-sub">A form submission is an enquiry. Recorded Won Revenue: ₹0.00</div>
-          </div>
-        </div>
-
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Submitted Date &amp; Time</th>
-                <th>Customer Name &amp; Contact</th>
-                <th>Source Campaign, Ad &amp; Form</th>
-                <th>Submitted Business Requirements</th>
-                <th>Follow-up Status</th>
-                <th>Assigned Person</th>
-                <th>Next Follow-up Date</th>
-                <th>Follow-up Notes &amp; Action</th>
-              </tr>
-            </thead>
-            <tbody id="leadsTableBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- ==================================================================
-           SECTION G: SIMPLE TAMIL / TANGLISH USER GUIDE & PRIVACY NOTES
-           ================================================================== -->
-      <section class="card-panel" style="padding: 18px 22px;">
-        <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 10px;">
-          Simple Tamil / Tanglish Guide — How to Use &amp; Verify Your Dashboard
-        </h3>
-        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; font-size: 13px; color: #334155;">
-          <div>
-            <p style="margin-bottom: 8px;">
-              <strong>1. Meta Account Connect Pannuvathu Eppadi:</strong><br/>
-              Mele irukkum <em>"Connect Meta Account"</em> button click pannunga. Ungal Meta Business Settings (alladhu Graph API Explorer)-il generate panna <strong>Access Token</strong>-ai paste panni <code>ads_read</code>, <code>leads_retrieval</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code> permissions irukka endru verify pannunga. Password alladhu OTP-ai eppodhum chat-il share panna vendam.
-            </p>
-            <p>
-              <strong>2. Excel / CSV Report Upload &amp; Download:</strong><br/>
-              Meta API token ready aagura varai <em>"Upload Report (CSV/XLSX)"</em> button click panni Ads Manager-il irundhu download panna file-ai upload pannalam. <em>"Download Excel (.xlsx)"</em> click panna 5 worksheets-oda full report download aagum.
-            </p>
-          </div>
-          <div>
-            <p style="margin-bottom: 8px;">
-              <strong>3. Four Financial Figures Clarity:</strong><br/>
-              (1) Meta Daily Budget, (2) Actual Ad Spend, (3) Ungal Planned Budget, matrum (4) Verified Meta Billing Balance — indha naangum thani-thaniyaaga kaattappattulladhu.
-            </p>
-            <p>
-              <strong>4. Automatic Background Sync &amp; Local Privacy:</strong><br/>
-              Indha application ungal computer-il running-aa irukkumbodhu ovvoru 15 minutes-kkum pudhu ads matrum metrics-ai automatic-aa sync pannum. Computer alladhu local server stop aanaal automatic sync-um stop aagum; thirumba start pannumbodhu pazhaya history matrum lead follow-up notes bathiramaaga SQLite database-il irukkum.
-            </p>
-          </div>
-        </div>
-      </section>
-
-    </main>
-  </div>
-
-  <!-- ====================================================================
-       3. AD CREATIVE & DAILY BREAKDOWN DRAWER (Opens when clicking any Ad)
-       ==================================================================== -->
-  <div id="adDetailDrawer" class="drawer-backdrop hidden">
-    <div class="drawer-panel">
-      <div class="modal-header">
-        <div>
-          <h3 id="drawerAdName">Ad Creative &amp; Detailed Performance</h3>
-          <div id="drawerAdMeta" style="font-size: 12px; color: #64748b;"></div>
-        </div>
-        <button id="btnCloseAdDrawer" type="button" class="btn btn-outline btn-sm">✕ Close</button>
       </div>
-      <div id="drawerAdBody" class="modal-body"></div>
+
+      <!-- ==================================================================
+           PAGE 2: ADS PERFORMANCE ("Ads performance" — Full-Width List; Post Opens Only on Click)
+           ================================================================== -->
+      <div id="pageViewAds" class="page-section hidden">
+
+        <!-- 3 Compact Summary Cards on Ads Performance Page -->
+        <div class="ads-kpi-row">
+          <div class="ov-kpi-card">
+            <div>
+              <div class="ov-kpi-label">Active / Total Ads</div>
+              <div id="adsPageCountVal" class="ov-kpi-val">5 Active / 10 Ads</div>
+              <div id="adsPageActiveSub" class="ov-kpi-sub">Click any ad below to open its Post &amp; Performance</div>
+            </div>
+          </div>
+
+          <div class="ov-kpi-card">
+            <div>
+              <div class="ov-kpi-label">Total Ads Spend</div>
+              <div id="adsPageSpendVal" class="ov-kpi-val">₹4,547.45</div>
+              <div id="adsPageTodaySpendSub" class="ov-kpi-sub">Today: ₹270.99</div>
+            </div>
+          </div>
+
+          <div class="ov-kpi-card">
+            <div>
+              <div class="ov-kpi-label">Total Leads &amp; CPL</div>
+              <div id="adsPageLeadsVal" class="ov-kpi-val">100</div>
+              <div id="adsPageCplSub" class="ov-kpi-sub">Avg CPL: ₹45.47</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hidden Filter IDs for JS compatibility -->
+        <div class="hidden">
+          <input id="filterSearch" type="search" value="" />
+          <select id="filterStatus"><option value="ALL" selected>ALL</option></select>
+        </div>
+
+        <!-- Full-Width Ads Table by Default; Full-Screen Ad Post & Video Player Opens When Any Ad / Video is Clicked -->
+        <div id="adsSplitGridContainer" class="ads-split-grid" style="grid-template-columns:1fr;">
+
+          <!-- Main Table View: All Advertisements -->
+          <div id="adsListTableCard" style="min-width:0;">
+            <div class="white-card" style="padding:14px 16px;">
+              <div class="card-head-row" style="margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span id="adsListHeading" class="card-head-title" style="font-size:15px;">All Advertisements</span>
+                  <span id="adsListCountNote" style="font-size:11.5px;color:#8f988e;font-weight:600;">Click any Ad or Video to view Post &amp; play Video</span>
+                </div>
+                <div class="seg-tabs" style="padding:2px;">
+                  <button type="button" class="seg-tab active" id="adsFilterBtnAll" onclick="setAdsQuickStatusFilter('ALL')" style="padding:3px 10px;font-size:11px;">All</button>
+                  <button type="button" class="seg-tab" id="adsFilterBtnActive" onclick="setAdsQuickStatusFilter('ACTIVE')" style="padding:3px 10px;font-size:11px;">Active</button>
+                  <button type="button" class="seg-tab" id="adsFilterBtnPaused" onclick="setAdsQuickStatusFilter('PAUSED')" style="padding:3px 10px;font-size:11px;">OFF</button>
+                </div>
+              </div>
+
+              <div style="overflow-x:auto;">
+                <table class="clean-table">
+                  <thead>
+                    <tr>
+                      <th style="width:32px;">#</th>
+                      <th>Ad Name</th>
+                      <th style="width:120px;">Status</th>
+                      <th class="num">Budget</th>
+                      <th class="num">Today Spend</th>
+                      <th class="num">Total Spend</th>
+                      <th class="num">Results</th>
+                      <th class="num">Cost / Lead</th>
+                      <th>Performance</th>
+                      <th id="adsThWhatToChange">What to Change</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adsMasterTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Selected Ad Post, Video Player, Running Start Date & Leads Chart (Hidden until user clicks an Ad!) -->
+          <div id="adInspectorCard" class="white-card ad-inspector-card hidden" style="padding:14px 16px;min-width:0;position:sticky;top:12px;">
+            <div id="adInspectorContent"></div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- ==================================================================
+           PAGE 3: LEADS & FOLLOW-UP ("Leads & follow-up" — Only 2 Tabs: Leads | Qualified, Full-Width Numbered List, Detail Opens on Click)
+           ================================================================== -->
+      <div id="pageViewLeads" class="page-section hidden">
+
+        <!-- Hidden KPI IDs for JS compatibility -->
+        <div class="hidden">
+          <div id="leadsKpiTotal"></div>
+          <div id="leadsKpiTotalSub"></div>
+          <div id="leadsKpiQualified"></div>
+          <div id="leadsKpiNew"></div>
+          <div id="leadsKpiFollowup"></div>
+          <select id="leadOwnerFilter"><option value="ALL" selected>ALL</option></select>
+          <div id="leadsFunnelReportWrap"></div>
+          <div id="reminderFollowupsDueText"></div>
+          <div id="reminderNewLeadsText"></div>
+        </div>
+
+        <!-- Clean Top Bar: All Incoming Leads + Date Picker & Search -->
+        <div class="leads-tabs-bar" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:15px;font-weight:800;color:var(--text-main);">All Incoming Leads (<span id="tabCountAllLeads">0</span>)</span>
+            <span style="font-size:12.5px;color:var(--text-secondary);">Search any date to check leads arrived • Click any lead to open in <strong>🎯 ICP</strong></span>
+            <span id="tabCountQualifiedLeads" class="hidden">0</span>
+            <span id="navBadgeSpokenIcpCount" class="hidden">0</span>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <select
+              id="leadAdFilterSelect"
+              class="select"
+              style="height:33px;font-size:12px;font-weight:700;min-width:170px;"
+              onchange="setLeadAdFilter(this.value)"
+              title="Filter leads by Ad Name"
+            >
+              <option value="ALL">All Ads (Every Campaign)</option>
+            </select>
+            <input
+              id="leadSearchInput"
+              type="text"
+              name="vims_lead_search_box"
+              autocomplete="off"
+              data-lpignore="true"
+              readonly
+              onfocus="this.removeAttribute('readonly');"
+              class="input"
+              placeholder="Search lead name, phone, or date (e.g. 25 Nov, 25.11.26)..."
+              style="width:280px;height:33px;font-size:12.5px;"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); triggerLeadsSearchEnter(this.value); }"
+            />
+            <button id="btnRefreshLeadsPage" type="button" class="btn btn-outline btn-sm" style="height:33px;padding:0 12px;font-size:12px;font-weight:800;display:inline-flex;align-items:center;gap:5px;" onclick="refreshLeadsFromMetaNow(this)" title="Pull latest leads now from Meta Graph API">↻ Refresh</button>
+            <button type="button" class="btn btn-primary btn-sm" style="height:33px;padding:0 12px;font-size:12px;font-weight:800;" onclick="openNewLeadInIcpDrawer()">+ Add Lead</button>
+          </div>
+        </div>
+
+        <div id="leadsMainSplitWrap" class="leads-split-grid" style="grid-template-columns:1fr;">
+
+          <div id="leadsListTableCard" class="white-card" style="padding:14px 16px;">
+            <div class="card-head-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span class="card-head-title" id="leadsTableHeadingTitle" style="font-size:15px;">All Leads List</span>
+                <span id="leadsTableSubHint" style="font-size:12px;color:var(--text-secondary);font-weight:600;">Click any lead to open 🎯 ICP</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 10px;font-size:11.5px;font-weight:800;" onclick="panTablePane('leadsScrollPane', -280)">◀ Left</button>
+                <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 10px;font-size:11.5px;font-weight:800;" onclick="panTablePane('leadsScrollPane', 280)">Right ▶</button>
+                <span id="leadsShowingCount" style="font-size:12.5px;color:var(--primary);font-weight:800;margin-left:4px;"></span>
+              </div>
+            </div>
+
+            <div id="leadsScrollPane" class="vims-scroll-pane">
+              <table class="clean-table vims-freeze-table">
+                <thead>
+                  <tr>
+                    <th class="freeze-col-idx">#</th>
+                    <th class="freeze-col-name">Customer Name</th>
+                    <th class="freeze-col-phone">Contact Number</th>
+                    <th>Email ID</th>
+                    <th>Ad / Poster Name</th>
+                    <th>Discovery Channel</th>
+                    <th>Arrived Date &amp; Time</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="leadsWorklistBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="leadDetailCard" class="white-card hidden" style="padding:16px 20px;">
+            <div id="leadDetailContent"></div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- ==================================================================
+           PAGE 3B: DEDICATED ICP ("ICP" — Lead, Follow-up, Demo Shared, Quotation + Single Smart Search Bar!)
+           ================================================================== -->
+      <div id="pageViewIcp" class="page-section hidden">
+        <div class="leads-tabs-bar" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+          <!-- 4 Category Buttons: Lead | Follow-up | Demo Shared | Quotation -->
+          <div class="icp-cat-tabs" role="tablist" aria-label="ICP Stage Filters">
+            <button type="button" class="icp-cat-btn active" id="icpTabBtnLeads" data-icp-tab="LEADS" onclick="setIcpPageTab('LEADS')">
+              <span>Lead</span>
+              <span class="icp-cat-count" id="icpCountAll">0</span>
+            </button>
+            <button type="button" class="icp-cat-btn" id="icpTabBtnFollowup" data-icp-tab="FOLLOWUP" onclick="setIcpPageTab('FOLLOWUP')">
+              <span>Follow-up</span>
+              <span class="icp-cat-count" id="icpCountSpoken">0</span>
+            </button>
+            <button type="button" class="icp-cat-btn" id="icpTabBtnDemo" data-icp-tab="DEMO" onclick="setIcpPageTab('DEMO')">
+              <span>Demo Shared</span>
+              <span class="icp-cat-count" id="icpCountDemo">0</span>
+            </button>
+            <button type="button" class="icp-cat-btn" id="icpTabBtnQuotation" data-icp-tab="QUOTATION" onclick="setIcpPageTab('QUOTATION')">
+              <span>Quotation</span>
+              <span class="icp-cat-count" id="icpCountQuotation">0</span>
+            </button>
+            <span id="icpTopBadgeCount" class="hidden">0</span>
+            <span id="icpCountClosed" class="hidden">0</span>
+          </div>
+
+          <!-- Ad Filter + Single Unified Search Bar (Supports Name, Phone, Date & Day + Enter!) -->
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <select
+              id="icpAdFilterSelect"
+              class="select"
+              style="height:33px;font-size:12px;font-weight:700;min-width:165px;"
+              onchange="setIcpAdFilter(this.value)"
+            >
+              <option value="ALL">All Ads / Posters</option>
+            </select>
+            <input
+              id="icpSearchInput"
+              type="text"
+              autocomplete="off"
+              class="input"
+              placeholder="Search lead, phone, or date (e.g. 25 Nov, 25.11.26)..."
+              style="width:285px;height:33px;font-size:12.5px;"
+              oninput="setIcpSearchQuery(this.value)"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); triggerIcpSearchEnter(this.value); }"
+            />
+          </div>
+        </div>
+
+        <div id="icpMainWrap">
+          <div id="icpListTableCard" class="white-card" style="padding:14px 16px;">
+            <div class="card-head-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span class="card-head-title" id="icpTableHeadingTitle" style="font-size:15px;">All Leads List</span>
+                <span id="icpTableSubHint" style="font-size:12px;color:var(--text-secondary);font-weight:600;">Click any customer to view or update full follow-up, demo &amp; quotation status</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 10px;font-size:11.5px;font-weight:800;" onclick="panTablePane('icpScrollPane', -280)">◀ Left</button>
+                <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 10px;font-size:11.5px;font-weight:800;" onclick="panTablePane('icpScrollPane', 280)">Right ▶</button>
+                <span id="icpShowingCount" style="font-size:12.5px;color:var(--primary);font-weight:800;margin-left:4px;"></span>
+              </div>
+            </div>
+
+            <div id="icpScrollPane" class="vims-scroll-pane">
+              <table class="clean-table vims-freeze-table">
+                <thead>
+                  <tr>
+                    <th class="freeze-col-idx">#</th>
+                    <th class="freeze-col-name">Customer Name</th>
+                    <th class="freeze-col-phone">Contact Number</th>
+                    <th>Ad / Poster Viewed</th>
+                    <th>Discovery Channel</th>
+                    <th>Arrived Date &amp; Time</th>
+                    <th>Last Call Date &amp; Time</th>
+                    <th>What We Spoke / Status</th>
+                    <th>Deal Stage</th>
+                    <th>Quoted Value</th>
+                    <th>Email ID</th>
+                  </tr>
+                </thead>
+                <tbody id="icpDirectoryBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="icpDetailCard" class="white-card hidden" style="padding:16px 20px;">
+            <div id="icpDetailContent"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================================================================
+           PAGE 4: PERFORMANCE MARKETING (ChatGPT / Claude Chat + Ad Poster Maker + Quotation Maker)
+           ================================================================== -->
+      <div id="pageViewMarketing" class="page-section hidden">
+
+        <!-- Clean Minimal Top Mode Switcher -->
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div class="seg-tabs" style="padding:2px;overflow:visible;">
+              <div class="mkt-ai-dd-wrap" id="mktAiDropdownWrap">
+                <button type="button" class="seg-tab active mkt-ai-dd-trigger" id="mktAiDropdownBtn" onclick="toggleMarketingAiDropdown(event)">
+                  <span class="mkt-ai-dd-prefix">AI:</span>
+                  <span id="mktAiSelectedLabel">Antigravity</span>
+                  <span class="mkt-ai-dd-caret">▾</span>
+                </button>
+                <div class="mkt-ai-dd-menu hidden" id="mktAiDropdownMenu">
+                  <button type="button" class="mkt-ai-dd-item" id="mktAiOptCodex" onclick="selectMarketingAiEngine('codex')">
+                    <span>ChatGPT</span>
+                    <span class="mkt-ai-dd-provider">OpenAI</span>
+                  </button>
+                  <button type="button" class="mkt-ai-dd-item" id="mktAiOptClaude" onclick="selectMarketingAiEngine('claude')">
+                    <span>Claude</span>
+                    <span class="mkt-ai-dd-provider">Anthropic</span>
+                  </button>
+                  <button type="button" class="mkt-ai-dd-item active" id="mktAiOptAntigravity" onclick="selectMarketingAiEngine('antigravity')">
+                    <span>Antigravity</span>
+                    <span class="mkt-ai-dd-provider">Gemini</span>
+                  </button>
+                </div>
+              </div>
+              <button type="button" class="seg-tab" id="mktTabBtnPoster" onclick="switchMarketingWorkspaceMode('poster')" style="padding:5px 12px;font-size:12px;font-weight:700;">🎨 Poster Maker</button>
+              <button type="button" class="seg-tab" id="mktTabBtnQuotation" onclick="switchMarketingWorkspaceMode('quotation')" style="padding:5px 12px;font-size:12px;font-weight:700;">📄 Quotation</button>
+              <button type="button" class="seg-tab" id="mktTabBtnVault" onclick="switchMarketingWorkspaceMode('vault')" style="padding:5px 10px;font-size:11.5px;">💾 Saved (<span id="mktVaultCountBadge">3</span>)</button>
+            </div>
+
+            <div id="mktModelPickerWrap" class="hidden" style="display:flex;align-items:center;gap:5px;">
+              <select id="mktCodexModelSelect" class="select" style="height:28px;font-size:11.5px;font-weight:700;">
+                <option value="gpt-5.6-sol" selected>GPT-5.6-Sol</option>
+                <option value="gpt-6.2-sol">GPT-6.2-Sol</option>
+                <option value="gpt-6.2-astra">GPT-6.2-Astra</option>
+                <option value="gpt-6.1-terra">GPT-6.1-Terra</option>
+              </select>
+            </div>
+            <select id="mktWorkspaceModeSelect" class="hidden"><option value="antigravity" selected>antigravity</option></select>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="mktActiveEngineBadge" class="hidden"></span>
+            <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 11px;font-size:11.5px;font-weight:700;" onclick="clearMarketingAiChat()">+ New Chat</button>
+          </div>
+        </div>
+
+        <!-- MODE 1 & 2: NATURAL CHATGPT / CLAUDE SCREEN WITH VOICE MIC (தமிழ் & English) -->
+        <div id="mktSubTabStudio" class="white-card" style="padding:14px 18px;display:flex;flex-direction:column;justify-content:space-between;height:calc(100vh - 135px);min-height:460px;max-height:740px;">
+          <strong id="mktStudioHeading" class="hidden">ChatGPT</strong>
+
+          <!-- Scrollable Chat Messages Area (Centered clean stream like real ChatGPT / Claude) -->
+          <div id="mktChatMessagesList" style="flex:1;overflow-y:auto;padding:10px 8px;display:flex;flex-direction:column;gap:14px;max-width:860px;width:100%;margin:0 auto;"></div>
+          <div id="mktAiResponseBox" class="hidden"></div>
+
+          <!-- Clean Bottom Chat Input Pill with Tamil / English Voice Mic -->
+          <div style="max-width:860px;width:100%;margin:0 auto;padding-top:8px;">
+            <div style="display:flex;gap:8px;align-items:center;background:var(--bg-subtle);border:1.5px solid var(--border-strong);border-radius:24px;padding:6px 10px 6px 16px;">
+              <input
+                id="mktPromptInput"
+                type="text"
+                autocomplete="off"
+                class="input"
+                style="flex:1;height:36px;padding:0 4px;font-size:14px;border:none;background:transparent !important;box-shadow:none;outline:none;"
+                placeholder="Ask anything or click 🎤 to speak in Tamil / English..."
+                onkeydown="if(event.key==='Enter'){ event.preventDefault(); runMarketingCodexPrompt(document.getElementById('btnRunCodexPrompt')); }"
+              />
+              <select id="mktVoiceLangSelect" class="select" style="height:30px;font-size:11.5px;font-weight:700;padding:0 8px;border-radius:14px;" title="Voice Language (Tamil / English)">
+                <option value="ta-IN" selected>தமிழ் (Tamil)</option>
+                <option value="en-IN">English</option>
+              </select>
+              <button
+                id="btnMktVoiceMic"
+                type="button"
+                class="btn btn-outline btn-sm"
+                style="height:34px;width:34px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;"
+                onclick="toggleMarketingVoiceInput()"
+                title="Click to Speak in Tamil or English"
+              >🎤</button>
+              <button
+                id="btnRunCodexPrompt"
+                type="button"
+                class="btn btn-primary btn-sm"
+                style="height:34px;padding:0 16px;font-size:12.5px;font-weight:900;border-radius:18px;flex-shrink:0;"
+                onclick="runMarketingCodexPrompt(this)"
+              >↑ Send</button>
+            </div>
+            <input id="mktNoteTitleInput" type="hidden" value="" />
+          </div>
+        </div>
+
+        <!-- MODE 2B: VIMS AI POSTER STUDIO (Clean, Minimal AI Page — No Clutter, Zero Horizontal Scroll!) -->
+        <div id="mktSubTabPoster" class="hidden" style="max-width:100%;overflow-x:hidden;">
+          <div class="leads-split-grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.02fr);align-items:start;gap:14px;width:100%;max-width:100%;">
+
+            <!-- LEFT: Clean Minimal AI Prompt Studio -->
+            <div style="display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%;">
+
+              <!-- 1. Compact Live Ads Snapshot + Ad Strip -->
+              <div class="white-card" style="padding:12px 14px;min-width:0;max-width:100%;overflow:hidden;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                  <span style="font-size:13px;font-weight:900;color:#f4f7f2;">📊 Live Meta Ads</span>
+                  <label class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Upload an existing poster to remake with VIMS branding">
+                    📤 Upload Poster
+                    <input id="posterAuditUploadInput" type="file" accept="image/*" style="display:none;" onchange="handleUploadedPosterAudit(this)" />
+                  </label>
+                </div>
+
+                <div id="posterLiveAccountStatsBar" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;"></div>
+                <div id="posterExistingAdsStrip" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;"></div>
+
+                <!-- Uploaded Poster Chip (hidden until user uploads) -->
+                <div id="posterUploadedAuditBar" class="hidden" style="margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(158,240,26,0.08);border:1px solid rgba(158,240,26,0.3);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                    <img id="posterUploadedThumb" src="" alt="Uploaded Poster" style="width:32px;height:32px;border-radius:6px;object-fit:cover;" />
+                    <div id="posterUploadedName" style="font-size:11.5px;font-weight:800;color:#9ef01a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Uploaded Poster</div>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:22px;padding:0 7px;font-size:10.5px;" onclick="clearUploadedAuditPoster()">✕</button>
+                </div>
+              </div>
+
+              <!-- 2. Clean AI Poster Generator Box -->
+              <div class="white-card" style="padding:14px 16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                  <span style="font-size:14px;font-weight:900;color:#f4f7f2;">✨ AI Poster Studio</span>
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <select id="posterRatioSelect" class="select" style="height:26px;font-size:10.5px;padding:0 6px;" onchange="renderVimsAdPosterCanvas()">
+                      <option value="4:5" selected>4:5 Portrait</option>
+                      <option value="1:1">1:1 Feed</option>
+                      <option value="9:16">9:16 Story</option>
+                    </select>
+                    <select id="posterLayoutSelect" class="select" style="height:26px;font-size:10.5px;padding:0 6px;" onchange="onPosterLayoutManualChange()" title="Poster Layout Model (Auto rotates a new model every Generate!)">
+                      <option value="auto" selected>Layout: Auto New</option>
+                      <option value="sunrise_showcase">Device Showcase</option>
+                      <option value="before_after_split">Before vs After</option>
+                      <option value="editorial_magazine">Magazine Photo</option>
+                      <option value="live_phone_story">Live Phone Alerts</option>
+                      <option value="bold_swiss_poster">Bold Typography</option>
+                      <option value="social_proof_card">Trust &amp; ROI Card</option>
+                    </select>
+                    <select id="posterStyleSelect" class="select" style="height:26px;font-size:10.5px;padding:0 6px;" onchange="onPosterStyleManualChange()">
+                      <option value="auto" selected>Theme: Auto New</option>
+                      <option value="startup_warm">Sunrise Orange</option>
+                      <option value="ecommerce_vibrant">Store Coral</option>
+                      <option value="hospital_clean">Medical Sky</option>
+                      <option value="luxury_gold">Luxury Gold</option>
+                      <option value="emerald_growth">Emerald Pro</option>
+                      <option value="royal_cobalt">Royal Cobalt</option>
+                      <option value="neon_obsidian">Neon Dark</option>
+                      <option value="electric_violet">Electric Violet</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Chat-Style Prompt Input -->
+                <div style="display:flex;align-items:center;gap:6px;background:#111611;border:1px solid #2b362a;border-radius:12px;padding:6px 7px;margin-bottom:10px;">
+                  <input
+                    id="posterAiTopicInput"
+                    type="text"
+                    class="input"
+                    style="flex:1;height:34px;font-size:12.5px;border:none;background:transparent;padding:0 6px;"
+                    placeholder="Ask AI for any industry poster (e.g. Jewellery ₹15,000, Hospital AI, Real Estate)..."
+                    onkeydown="if(event.key==='Enter'){ event.preventDefault(); generatePosterCopyWithAi(document.getElementById('btnAiGeneratePoster')); }"
+                  />
+                  <button
+                    id="btnPosterVoiceMic"
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    style="height:32px;width:32px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;"
+                    onclick="togglePosterVoiceInput()"
+                    title="Speak in Tamil or English"
+                  >🎤</button>
+                  <button
+                    id="btnAiGeneratePoster"
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    style="height:32px;padding:0 14px;font-size:12px;font-weight:900;border-radius:9px;white-space:nowrap;"
+                    onclick="generatePosterCopyWithAi(this)"
+                  >✨ Generate</button>
+                </div>
+
+                <!-- 1-Click Industry Chips -->
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Hospitals & Clinics — 24/7 AI Voice Receptionist')">🏥 Hospitals</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('E-Commerce Online Store ₹15,000')">🛒 E-Commerce</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Startups & Business Website ₹10,000+')">🚀 Startups</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Real Estate Builders — Property Portal')">🏡 Real Estate</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Jewellery Showroom Luxury Online Store')">💎 Jewellery</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Education & Coaching Academy Portal')">🎓 Education</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Restaurants & Salons Direct Booking ₹10,000')">🍽️ Restaurant/Salon</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:26px;padding:0 9px;font-size:11px;" onclick="quickIndustryPosterPrompt('Travel & Tourism Booking Website')">✈️ Travel</button>
+                </div>
+
+                <!-- Clean Single-Line AI Next Suggestion Pill (Zero Clutter!) -->
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:9px;background:rgba(158,240,26,0.07);border:1px solid rgba(158,240,26,0.25);">
+                  <div style="min-width:0;flex:1;">
+                    <span style="font-size:10.5px;font-weight:800;color:#9ef01a;">💡 Next Best Idea: </span>
+                    <span id="posterAiNextSuggestion" style="font-size:11px;color:#e4ece2;">E-Commerce ₹15,000 Store Poster</span>
+                  </div>
+                  <button id="btnMakeNextBestPoster" type="button" class="btn btn-primary btn-sm" style="height:24px;padding:0 9px;font-size:10.5px;font-weight:800;flex-shrink:0;" onclick="makeSuggestedNextBestPoster()">
+                    ⚡ Create
+                  </button>
+                </div>
+                <span id="posterAiStatusTag" class="hidden"></span>
+              </div>
+            </div>
+
+            <!-- RIGHT: Clean HD Agency Poster Preview (Supports Live Neural gpt-image-1/Gemini + Commercial HTML Agency Engine) -->
+            <div class="white-card" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0;max-width:100%;overflow:hidden;">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                <div style="display:flex;align-items:center;gap:7px;">
+                  <span style="font-size:13.5px;font-weight:900;color:#f4f7f2;">🎨 VIMS Enterprise Poster</span>
+                  <span id="posterActiveEnginePill" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(158,240,26,0.14);color:#9ef01a;border:1px solid rgba(158,240,26,0.3);">AI Studio</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 9px;font-size:11px;font-weight:700;" onclick="copyPosterAdCaption()" title="Copy ready FB/IG caption">
+                    📋 Caption
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" style="height:28px;padding:0 9px;font-size:11px;font-weight:700;" onclick="cyclePosterVisualVariation()">
+                    🔄 Style
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" style="height:28px;padding:0 12px;font-size:11.5px;font-weight:900;" onclick="downloadVimsAdPosterPng(this)">
+                    ⬇ Download PNG
+                  </button>
+                </div>
+              </div>
+
+              <div id="vimsAgencyPosterViewport" style="display:flex;justify-content:center;align-items:center;background:#0a0d0a;border-radius:12px;padding:12px;border:1px solid #222a21;overflow:hidden;">
+                <img id="vimsPosterNeuralImg" class="hidden" src="" alt="AI Generated VIMS Poster" style="width:100%;max-width:440px;height:auto;border-radius:10px;box-shadow:0 16px 38px rgba(0,0,0,0.55);display:block;" />
+                <div id="vimsAgencyPosterScaleWrap" style="position:relative;width:430px;height:538px;overflow:hidden;border-radius:10px;box-shadow:0 16px 38px rgba(0,0,0,0.55);flex-shrink:0;">
+                  <div id="vimsAgencyPosterHtml" style="position:absolute;top:0;left:0;width:800px;height:1000px;transform-origin:top left;transform:scale(0.5375);"></div>
+                </div>
+                <canvas id="vimsAdPosterCanvas" width="1080" height="1080" class="hidden"></canvas>
+              </div>
+
+              <!-- Optional Collapsed Edit Drawer -->
+              <details style="border:1px solid #242c23;border-radius:8px;padding:6px 10px;background:rgba(255,255,255,0.02);">
+                <summary style="cursor:pointer;font-size:11px;font-weight:700;color:#a1aba0;user-select:none;">
+                  ✏️ Edit Text / Price (Optional)
+                </summary>
+                <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:11.5px;">
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <input id="posterBadgeInput" type="text" class="input" style="height:27px;font-size:11px;" placeholder="Target Tag" value="FOR BUSINESS OWNERS" oninput="syncManualInputsToPosterState()" />
+                    <input id="posterMetricInput" type="text" class="input" style="height:27px;font-size:11px;" placeholder="Price / Stat Badge" value="₹10,000+" oninput="syncManualInputsToPosterState()" />
+                  </div>
+                  <input id="posterHeadlineInput" type="text" class="input" style="height:28px;font-size:11.5px;" placeholder="Headline" value="Custom Business Website in 7 Days" oninput="syncManualInputsToPosterState()" />
+                  <input id="posterSubheadInput" type="text" class="input" style="height:27px;font-size:11px;" placeholder="Sub-Headline" value="Dynamic Website + 24/7 AI Chatbot + WhatsApp Leads" oninput="syncManualInputsToPosterState()" />
+                  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+                    <input id="posterBullet1" type="text" class="input" style="height:26px;font-size:10.5px;" value="Custom UI" oninput="syncManualInputsToPosterState()" />
+                    <input id="posterBullet2" type="text" class="input" style="height:26px;font-size:10.5px;" value="AI Chatbot" oninput="syncManualInputsToPosterState()" />
+                    <input id="posterBullet3" type="text" class="input" style="height:26px;font-size:10.5px;" value="Hosting &amp; SSL" oninput="syncManualInputsToPosterState()" />
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <input id="posterOfferInput" type="text" class="input" style="height:27px;font-size:11px;" value="FREE Live Demo Before You Pay" oninput="syncManualInputsToPosterState()" />
+                    <input id="posterCtaInput" type="text" class="input" style="height:27px;font-size:11px;" value="Book Free Demo" oninput="syncManualInputsToPosterState()" />
+                  </div>
+                </div>
+              </details>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- MODE 3: VIMS ENTERPRISE DYNAMIC PRICE-ADAPTIVE QUOTATION MAKER -->
+        <div id="mktSubTabQuotation" class="hidden">
+          <div class="leads-split-grid" style="grid-template-columns:0.95fr 1.4fr;align-items:start;">
+
+            <!-- Left: Quotation Form Inputs -->
+            <div class="white-card">
+              <div class="card-head-row" style="margin-bottom:10px;gap:6px;flex-wrap:wrap;">
+                <span class="card-head-title">Create VIMS Enterprise Quotation</span>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <button id="btnPickQuotationFolder" type="button" class="btn btn-outline btn-sm" style="height:30px;padding:0 9px;font-size:11px;font-weight:700;" onclick="pickQuotationSaveFolder()" title="Select your Desktop Quotations folder once — sent quotations auto-save directly inside it">
+                    📁 Set Folder
+                  </button>
+                  <button id="btnSendQuotationEmail" type="button" class="btn btn-primary btn-sm" style="height:30px;padding:0 13px;font-size:12px;font-weight:900;" onclick="sendVimsQuotationByEmail(this)" title="Email official PDF quotation to this client and automatically save it in your Quotations folder">
+                    📧 Send Quotation
+                  </button>
+                  <button id="btnDownloadQuotationPdf" type="button" class="btn btn-outline btn-sm" style="height:30px;padding:0 9px;font-size:11px;font-weight:700;" onclick="printVimsQuotationPdf(this)" title="Save PDF locally without sending email">
+                    ⬇ PDF
+                  </button>
+                </div>
+              </div>
+
+              <div id="qtEmailSendStatusBar" class="hidden" style="margin-bottom:9px;padding:8px 11px;border-radius:9px;font-size:11.5px;font-weight:700;"></div>
+
+              <div style="display:flex;flex-direction:column;gap:9px;font-size:12px;">
+                <!-- 1. Lead Autofill -->
+                <div>
+                  <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Autofill from Customer Lead (Optional)</label>
+                  <select id="qtLeadSelect" class="select" style="width:100%;height:30px;font-size:12px;" onchange="autofillQuotationFromLead(this.value)">
+                    <option value="">-- Select a Customer Lead --</option>
+                  </select>
+                </div>
+
+                <!-- 2. Client Country / Bank Account Selector + Target Total Price + Hidden Internal INR Equivalent -->
+                <div style="padding:12px;border-radius:11px;background:var(--primary-soft);border:1px solid var(--border-strong);">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                    <span style="font-size:11px;font-weight:800;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">🌍 Client Location &amp; Bank Account</span>
+                    <span id="qtTierLabelBadge" style="font-size:11px;font-weight:800;padding:2.5px 9px;border-radius:999px;background:var(--bg-card);color:var(--primary);border:1px solid var(--border-strong);">Complete End-to-End</span>
+                  </div>
+
+                  <div class="qt-cur-pill-wrap" role="group" aria-label="Client Location & Currency" style="margin-bottom:7px;">
+                    <button type="button" id="btnQtLocIN" class="qt-cur-btn active" onclick="setQuotationLocation('IN')">🇮🇳 India (₹ INR)</button>
+                    <button type="button" id="btnQtLocUS" class="qt-cur-btn" onclick="setQuotationLocation('US')">🇺🇸 USA ($ USD)</button>
+                    <button type="button" id="btnQtLocAU" class="qt-cur-btn" onclick="setQuotationLocation('AU')">🇦🇺 Australia (A$ AUD)</button>
+                    <button type="button" id="btnQtLocAE" class="qt-cur-btn" onclick="setQuotationLocation('AE')">🇦🇪 Dubai / UAE (AED)</button>
+                  </div>
+
+                  <div id="qtActiveBankSummaryBadge" style="margin-bottom:9px;padding:6px 9px;border-radius:7px;background:var(--bg-card);border:1px solid var(--border);font-size:11px;color:var(--text-main);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                    <span>🏦 <strong>Tamilnad Mercantile Bank Ltd</strong> · Acc: <code>312150050800400</code></span>
+                    <span style="font-size:10px;font-weight:800;color:var(--primary);">IFSC: TMBL0000312</span>
+                  </div>
+
+                  <label id="qtTargetTotalLabel" for="qtTargetTotal" style="font-size:12px;font-weight:800;color:var(--text-main);display:block;margin-bottom:4px;">Quotation Total Price (₹ Incl. 18% GST)</label>
+                  <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+                    <input
+                      id="qtTargetTotal"
+                      type="number"
+                      min="50"
+                      step="50"
+                      class="input"
+                      style="flex:1;height:38px;font-size:16.5px;font-weight:900;color:var(--primary);"
+                      value="30000"
+                      oninput="onQuotationPriceOrTypeChange()"
+                    />
+                    <button type="button" class="btn btn-outline btn-sm" style="height:36px;padding:0 10px;font-size:11px;white-space:nowrap;" onclick="resetQuotationToAutoPlan()" title="Reset line items to match target price">
+                      ↻ Auto-Fit
+                    </button>
+                  </div>
+
+                  <!-- Quick Price Presets (Auto-Switches per Country Currency!) -->
+                  <div id="qtQuickPricePresetsWrap" style="display:flex;flex-wrap:wrap;gap:5px;">
+                    <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;font-weight:700;" onclick="setQuotationQuickPrice(10000)">₹10,000</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;font-weight:700;" onclick="setQuotationQuickPrice(15000)">₹15,000</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;font-weight:700;" onclick="setQuotationQuickPrice(20000)">₹20,000</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;font-weight:700;" onclick="setQuotationQuickPrice(25000)">₹25,000</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;font-weight:700;" onclick="setQuotationQuickPrice(30000)">₹30,000</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:10.5px;font-weight:700;" onclick="setQuotationQuickPrice(50000)">₹50,000</button>
+                  </div>
+
+                  <!-- INTERNAL-ONLY INR CONVERTER (Visible ONLY when International Currency is selected — NEVER shown on Quotation Preview or PDF!) -->
+                  <div id="qtUsdInternalInrBox" class="hidden" style="margin-top:9px;padding:9px 11px;border-radius:8px;background:var(--bg-card);border:1.5px dashed var(--primary);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <div>
+                        <div style="font-size:10.5px;font-weight:800;color:var(--primary);text-transform:uppercase;letter-spacing:0.04em;">🔒 Internal INR Reference (Hidden from PDF)</div>
+                        <div id="qtUsdInternalInrValue" style="font-size:15.5px;font-weight:900;color:var(--text-main);margin-top:1px;">≈ ₹42,500</div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:4px;">
+                        <span id="qtFxRatePrefixLabel" style="font-size:11px;color:var(--text-secondary);font-weight:700;">1 USD = ₹</span>
+                        <input
+                          id="qtUsdToInrRate"
+                          type="number"
+                          min="5"
+                          max="250"
+                          step="0.5"
+                          value="85"
+                          class="input"
+                          style="width:62px;height:28px;font-size:12px;font-weight:800;text-align:center;color:var(--primary);"
+                          oninput="updateInternalUsdToInrDisplay()"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3. Package / Project Type Selector -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Project Category (Auto-Scope)</label>
+                    <select id="qtProjectType" class="select" style="width:100%;height:30px;font-size:11.5px;" onchange="onQuotationPriceOrTypeChange()">
+                      <option value="webapp">Dynamic Web App &amp; Portal</option>
+                      <option value="ecommerce">E-Commerce Website &amp; Store</option>
+                      <option value="business">Business / Corporate Website</option>
+                      <option value="voiceagent">AI Voice Agent &amp; Hospital CRM</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Project Title on Quote</label>
+                    <input id="qtSubject" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="Dynamic Web Application & Portal Development" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                </div>
+
+                <!-- 4. Client Details -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Customer / Company Name</label>
+                    <input id="qtClientName" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="Anas M Sherief" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Phone Number</label>
+                    <input id="qtClientPhone" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="+91 79940 44387" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Client Email</label>
+                    <input id="qtClientEmail" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="easyanas@gmail.com" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Place of Supply</label>
+                    <input id="qtPlace" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="Tamil Nadu" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1.1fr 0.95fr 0.95fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Quotation No.</label>
+                    <input id="qtNumber" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="VE/QT/25-26/AMS-001" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Date</label>
+                    <input id="qtDate" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="01-12-2026" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Valid Till</label>
+                    <input id="qtValidTill" type="text" class="input" style="width:100%;height:30px;font-size:12px;" value="16-12-2026" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                </div>
+
+                <!-- 5. Delivery, Advance % & Optional Offer Discount % -->
+                <div style="display:grid;grid-template-columns:1.25fr 0.62fr 0.62fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Delivery Timeline</label>
+                    <input id="qtDelivery" type="text" class="input" style="width:100%;height:30px;font-size:11.5px;" value="20–25 working days after advance & content." oninput="renderVimsQuotationPreview()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Advance (%)</label>
+                    <input id="qtAdvancePct" type="number" min="10" max="100" class="input" style="width:100%;height:30px;font-size:12px;" value="60" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;color:#8f988e;display:block;margin-bottom:2px;">Offer Disc (%)</label>
+                    <input id="qtDiscountPct" type="number" min="0" max="75" class="input" style="width:100%;height:30px;font-size:12px;" value="0" oninput="renderVimsQuotationPreview()" />
+                  </div>
+                </div>
+
+                <!-- 6. Collapsible Line Items Editor (Optional manual tweaks for any specific customer) -->
+                <details style="border:1px solid #262d25;border-radius:8px;padding:7px 9px;background:rgba(255,255,255,0.02);">
+                  <summary style="cursor:pointer;font-size:11.5px;font-weight:700;color:#9ef01a;user-select:none;">
+                    ✏️ Customize Individual Deliverables &amp; Amounts (Optional)
+                  </summary>
+                  <div style="font-size:10.5px;color:#8f988e;margin:5px 0 8px 0;">
+                    Auto-filled based on your Quotation Price &amp; Project Category. Edit any item below if a client needs custom features or pricing.
+                  </div>
+                  <div id="qtCustomItemsEditor" style="display:flex;flex-direction:column;gap:6px;max-height:290px;overflow-y:auto;padding-right:2px;"></div>
+                </details>
+              </div>
+            </div>
+
+            <!-- Right: Live A4 Official VIMS Enterprise Quotation Preview -->
+            <div class="white-card" style="background:#ffffff !important;color:#0f172a !important;padding:22px 26px;overflow-x:auto;">
+              <div id="vimsQuotationPrintArea"></div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- MODE 4: SAVED PROMPTS & STRATEGY VAULT -->
+        <div id="mktSubTabVault" class="hidden">
+          <div class="white-card">
+            <div class="card-head-row">
+              <span class="card-head-title">Saved Prompts, Ad Blueprints &amp; CPL Notes</span>
+              <span style="font-size:11.5px;color:#8f988e;">Paste and store any ad prompt or strategy permanently</span>
+            </div>
+            <div id="mktVaultListWrap" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;"></div>
+          </div>
+        </div>
+
+        <!-- Hidden Legacy IDs for JS compatibility -->
+        <div class="hidden">
+          <div id="mktKpiAvgCpl"></div>
+          <div id="mktKpiAvgCplSub"></div>
+          <div id="mktKpiBestAd"></div>
+          <div id="mktKpiBestAdSub"></div>
+          <div id="mktKpiMonthlyEst"></div>
+          <div id="mktKpiMonthlyEstSub"></div>
+          <div id="mktKpiModelName"></div>
+          <div id="mktIcpCountBadge"></div>
+          <input id="calcDailyBudgetInput" value="300" />
+          <select id="calcBenchmarkSelect"><option value="21.20">21.20</option></select>
+          <div id="calcEstimatorOutput"></div>
+          <table><tbody id="mktPerLeadTableBody"></tbody></table>
+          <div id="mktSubTabIcp"><table><tbody id="mktIcpTableBody"></tbody></table></div>
+        </div>
+
+      </div>
+
+      <!-- ==================================================================
+           PAGE 4: REPORTS ("Reports" — Simple, Real Live Report & Excel Download)
+           ================================================================== -->
+      <div id="pageViewReports" class="page-section hidden">
+
+        <!-- 4 Real Summary Cards on Reports Page -->
+        <div class="overview-kpi-grid" style="margin-bottom:14px;">
+          <div class="ov-kpi-card">
+            <div class="ov-kpi-icon blue">📢</div>
+            <div>
+              <div class="ov-kpi-label">Today Spend</div>
+              <div id="repTodaySpend" class="ov-kpi-val">₹281.64</div>
+              <div id="repTodaySub" class="ov-kpi-sub">Left Budget: ₹267.06</div>
+            </div>
+          </div>
+          <div class="ov-kpi-card">
+            <div class="ov-kpi-icon indigo">📅</div>
+            <div>
+              <div class="ov-kpi-label">Yesterday Spend</div>
+              <div id="repYesterdaySpend" class="ov-kpi-val">₹943.90</div>
+              <div id="repYesterdaySub" class="ov-kpi-sub">12 Leads</div>
+            </div>
+          </div>
+          <div class="ov-kpi-card">
+            <div class="ov-kpi-icon teal">🪙</div>
+            <div>
+              <div class="ov-kpi-label">Total Ads Spend</div>
+              <div id="repPrevSpend" class="ov-kpi-val">₹2,980.71</div>
+              <div id="repPrevLeads" class="ov-kpi-sub">84 Leads</div>
+            </div>
+          </div>
+          <div class="ov-kpi-card">
+            <div class="ov-kpi-icon emerald">💳</div>
+            <div>
+              <div class="ov-kpi-label">Available Balance</div>
+              <div id="repPrevCpl" class="ov-kpi-val">₹623.22</div>
+              <div id="repBalanceSub" class="ov-kpi-sub">Bill: ₹274.06</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="white-card">
+          <div class="card-head-row" style="flex-wrap:wrap;gap:10px;">
+            <div class="seg-tabs">
+              <button type="button" class="seg-tab active" id="repTypePerf" data-rep-sub="ads" onclick="setReportPreviewTab('ads')">📢 Ads Report</button>
+              <button type="button" class="seg-tab" id="repTypeDaily" data-rep-sub="daily" onclick="setReportPreviewTab('daily')">📅 Daily Spend &amp; Leads</button>
+              <button type="button" class="seg-tab" id="repTypeLeads" data-rep-sub="leads" onclick="setReportPreviewTab('leads')">👥 Customer Leads</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openExcelChoiceModal()">
+                📊 Full Sheet View
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="downloadActualExcelFile(this)">
+                ⬇ Download Excel (.xlsx)
+              </button>
+            </div>
+          </div>
+
+          <div id="reportPreviewTableWrap" style="overflow-x:auto;"></div>
+        </div>
+
+      </div>
+
+      <!-- ==================================================================
+           PAGE 5: SETTINGS ("Settings" — Meta Account, Refresh, Budget, Import)
+           ================================================================== -->
+      <div id="pageViewSettings" class="page-section hidden">
+
+        <div class="settings-grid">
+          <!-- Card 1: Meta account -->
+          <div class="white-card">
+            <div class="card-head-row">
+              <span class="card-head-title">Meta account</span>
+              <span class="pill-badge pill-active">● Connected</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+              <span style="font-size:24px;color:#1868db;font-weight:900;">∞</span>
+              <div>
+                <div style="font-size:15.5px;font-weight:800;">Facebook &amp; Instagram Ads Manager</div>
+                <div style="font-size:12px;color:#64748b;">vims2023@gmail.com • App ID: 385181674557584</div>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Active Ad account</span>
+              <select id="settingsAdAccountSelect" class="select" style="width:260px;"></select>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Facebook Page</span>
+              <select class="select" style="width:260px;">
+                <option>Vims Enterprise (61561079760571)</option>
+                <option>GitGem Vault — Voice Agent Academy (61586046532448)</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Data Source</span>
+              <select id="dataSourceSelect" class="select" style="width:260px;">
+                <option value="meta_api">1. Connected Meta API (Live)</option>
+                <option value="uploaded_report">2. Uploaded Reports (CSV/XLSX)</option>
+                <option value="demo_mode">3. Separate Demo Mode</option>
+              </select>
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:14px;">
+              <button id="btnOpenMetaSetup" type="button" class="btn btn-primary">
+                Manage connection (Token / OAuth)
+              </button>
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('btnRefreshSync').click()">
+                Check &amp; Sync access
+              </button>
+            </div>
+          </div>
+
+          <!-- Card 2: Data refresh -->
+          <div class="white-card">
+            <div class="card-head-row">
+              <span class="card-head-title">Data refresh</span>
+              <span class="pill-badge pill-active">Auto-Sync Active</span>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Automatic refresh</span>
+              <button type="button" class="fb-switch on" onclick="this.classList.toggle('on')" title="Toggle Automatic Refresh"></button>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Refresh interval</span>
+              <select class="select" style="width:210px;">
+                <option value="15">Every 15 minutes</option>
+                <option value="30">Every 30 minutes</option>
+                <option value="60">Every 60 minutes</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Last successful sync</span>
+              <strong id="hdrLastSync" style="font-size:13px;color:#0f172a;">Just now</strong>
+            </div>
+
+            <div style="margin-top:14px;">
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('btnRefreshSync').click()">
+                ↻ Refresh now
+              </button>
+            </div>
+          </div>
+
+          <!-- Card 3: Reporting preferences & Planned Budget -->
+          <div class="white-card">
+            <div class="card-head-row">
+              <span class="card-head-title">Reporting &amp; Budget preferences</span>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Currency</span>
+              <strong>INR (₹) • From ad account</strong>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Timezone</span>
+              <strong>Asia/Kolkata (IST)</strong>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Planned / Morning Budget</span>
+              <button id="btnOpenBudgetModal" type="button" class="btn btn-outline btn-sm">
+                + Manage Planned Budget
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <span style="font-weight:600;color:#475569;">Alert Thresholds (Target CPL)</span>
+              <button id="btnOpenTargetsModal" type="button" class="btn btn-outline btn-sm">
+                ⚙ Configure Targets
+              </button>
+            </div>
+          </div>
+
+          <!-- Card 4: Import a Meta report -->
+          <div class="white-card">
+            <div class="card-head-row">
+              <span class="card-head-title">Import a Meta report</span>
+            </div>
+            <div class="upload-dropzone">
+              <div style="font-size:28px;margin-bottom:6px;">📄</div>
+              <div style="font-size:15px;font-weight:800;color:#0f172a;">Upload CSV or Excel</div>
+              <div style="font-size:12px;color:#64748b;margin:4px 0 12px 0;">CSV / XLSX exported from Meta Ads Manager</div>
+              <button id="btnOpenUploadModal" type="button" class="btn btn-outline btn-sm">
+                Choose file
+              </button>
+            </div>
+            <div style="font-size:12px;color:#64748b;">Imported reports stay separate from live connected API data.</div>
+          </div>
+
+          <!-- Card 6: Quotation Email Sender (Zoho Mail vimal@vimsenterprise.com / Gmail) -->
+          <div class="white-card" style="grid-column:1 / -1;">
+            <div class="card-head-row">
+              <span class="card-head-title">📧 Quotation Email Sender (Zoho Mail — vimal@vimsenterprise.com / Gmail)</span>
+              <span id="settingsEmailStatusPill" class="pill-badge pill-paused">Not Connected Yet</span>
+            </div>
+            <div style="font-size:12px;color:#8f988e;margin-bottom:10px;line-height:1.5;">
+              Connect <strong>vimal@vimsenterprise.com</strong> (Zoho Mail India) once so clicking <strong>📧 Send Quotation</strong> emails the official PDF directly to that lead and auto-saves it in your <strong>Quotations</strong> folder.
+              <span style="color:#9ef01a;">Zoho App Password path:</span> <code>mail.zoho.in</code> → Settings → Security → App Passwords → Generate.
+            </div>
+            <div style="display:grid;grid-template-columns:0.95fr 1.15fr 1.15fr auto;gap:10px;align-items:end;flex-wrap:wrap;">
+              <div>
+                <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px;">Mail Provider</label>
+                <select id="settingsEmailProviderSelect" class="select" style="width:100%;height:36px;" onchange="onSettingsEmailProviderChange()">
+                  <option value="zoho" selected>Zoho Mail India (smtp.zoho.in)</option>
+                  <option value="gmail">Gmail (smtp.gmail.com)</option>
+                  <option value="custom">Custom SMTP</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px;">Sender Email ID</label>
+                <input id="settingsEmailFromInput" type="email" class="input" value="vimal@vimsenterprise.com" placeholder="vimal@vimsenterprise.com" />
+              </div>
+              <div>
+                <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px;">Zoho App Password / SMTP Password</label>
+                <input id="settingsEmailPassInput" type="password" class="input" placeholder="Paste Zoho App Password..." autocomplete="off" />
+              </div>
+              <button id="btnSaveTestEmailSettings" type="button" class="btn btn-primary btn-sm" style="height:36px;padding:0 16px;font-weight:900;white-space:nowrap;" onclick="saveSettingsEmailConfig(this, true)">
+                🔌 Test &amp; Save Mail
+              </button>
+            </div>
+            <div id="settingsCustomSmtpRow" class="hidden" style="display:grid;grid-template-columns:1fr 140px;gap:10px;margin-top:8px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;display:block;margin-bottom:3px;">SMTP Host</label>
+                <input id="settingsEmailHostInput" type="text" class="input" value="smtp.zoho.in" />
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;display:block;margin-bottom:3px;">Port</label>
+                <input id="settingsEmailPortInput" type="number" class="input" value="465" />
+              </div>
+            </div>
+            <div id="settingsEmailFeedbackMsg" class="hidden" style="margin-top:8px;font-size:12px;font-weight:700;"></div>
+          </div>
+
+          <!-- Card 5: AI Neural Image Engines (Optional — Enables Exact ChatGPT gpt-image-1 & Gemini Image Generation) -->
+          <div class="white-card" style="grid-column:1 / -1;">
+            <div class="card-head-row">
+              <span class="card-head-title">🎨 AI Neural Poster Engines (ChatGPT gpt-image-1 &amp; Antigravity Gemini)</span>
+              <span id="settingsAiKeysStatusPill" class="pill-badge pill-paused">Studio Mode Active</span>
+            </div>
+            <div style="font-size:12px;color:#8f988e;margin-bottom:10px;">
+              Paste your OpenAI API key (exact ChatGPT <code>gpt-image-1</code> engine) or Google Gemini API key (free tier at <code>aistudio.google.com</code>) to enable 100% end-to-end neural poster generation with your locked VIMS logo. Keys are encrypted (AES-256-GCM) on your VPS.
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;">
+              <div>
+                <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px;">OpenAI API Key (ChatGPT gpt-image-1)</label>
+                <input id="settingsOpenAiKeyInput" type="password" class="input" placeholder="sk-... (optional)" autocomplete="off" />
+              </div>
+              <div>
+                <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px;">Google Gemini API Key (Antigravity Image)</label>
+                <input id="settingsGeminiKeyInput" type="password" class="input" placeholder="AIza... (optional)" autocomplete="off" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" style="height:36px;padding:0 16px;font-weight:800;" onclick="saveSettingsAiEngineKeys(this)">
+                💾 Save AI Keys
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Login & Access Bar -->
+        <div class="white-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:16px 22px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <strong style="font-size:15px;">Login &amp; access</strong>
+            <span style="color:#cbd5e1;">|</span>
+            <span style="font-size:13.5px;color:#059669;font-weight:700;">🔒 Dashboard administrator (vims2023@gmail.com)</span>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('btnLogout').click()">Sign out</button>
+          </div>
+        </div>
+
+      </div>
+
     </div>
   </div>
 
   <!-- ====================================================================
-       4. META ACCOUNT CONNECTION & ASSET SELECTION MODAL
+       MODALS (Meta Connection, Upload Report, Planned Budget, Targets)
        ==================================================================== -->
   <div id="metaSetupModal" class="modal-backdrop hidden">
-    <div class="modal-panel" style="max-width: 840px;">
+    <div class="modal-panel" style="max-width: 780px;">
       <div class="modal-header">
         <div>
-          <h3>Official Meta Authorization &amp; Permission Wizard — vims2023@gmail.com</h3>
-          <div style="font-size: 12px; color: #64748b;">Connect your Facebook &amp; Meta Ads Manager account associated with <strong>vims2023@gmail.com</strong> (Read-Only Access)</div>
+          <h3>Connect Real Facebook Ads Manager (Images, Videos &amp; All Accounts)</h3>
+          <div style="font-size: 12px; color: #64748b;">Pull 100% real poster images, real videos, and all ad accounts directly from graph.facebook.com</div>
         </div>
         <button id="btnCloseMetaModal" type="button" class="btn btn-outline btn-sm">✕ Close</button>
       </div>
       <div class="modal-body">
-
-        <!-- Target Account Identity & Live Permission Checklist -->
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;">
-          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
-            <div style="font-size: 13px;">
-              <strong>Target Meta Account:</strong> <span style="color: #1d4ed8; font-weight: 700;">vims2023@gmail.com</span>
-              <span id="metaVerifiedIdentityBadge" style="margin-left: 8px; font-size: 12px; color: #64748b;">(Not authorized yet)</span>
-            </div>
-            <div style="font-size: 11.5px; color: #475569;">
-              OAuth Callback URI: <code id="metaRedirectUriCode" style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; user-select: all;">http://127.0.0.1:3400/api/meta/oauth-callback</code>
-            </div>
-          </div>
-
-          <div style="font-size: 12px; color: #334155;">
-            <strong>Required Permissions Checklist (Read + ON/OFF Ad Toggle):</strong>
-            <div id="metaPermissionsChecklist" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;">
-              <span class="badge badge-paused">ads_read</span>
-              <span class="badge badge-paused">ads_management (ON/OFF Switch)</span>
-              <span class="badge badge-paused">leads_retrieval</span>
-              <span class="badge badge-paused">pages_show_list</span>
-              <span class="badge badge-paused">pages_read_engagement</span>
-              <span class="badge badge-archived">business_management (All N Accounts)</span>
-            </div>
-          </div>
+        <div style="background:#eef5ff;border:1px solid #bfdbfe;border-radius:10px;padding:14px 16px;font-size:13px;color:#1e3a8a;line-height:1.6;">
+          <strong>Quick Connection Steps:</strong><br/>
+          1. Open your <strong>Facebook Ads Manager</strong> tab (`adsmanager.facebook.com`).<br/>
+          2. Press <strong><code>Ctrl + U</code></strong> → <strong><code>Ctrl + A</code></strong> → <strong><code>Ctrl + C</code></strong>.<br/>
+          3. Paste below with <strong><code>Ctrl + V</code></strong> and click <strong>"Connect &amp; Pull All My Real Facebook Ads"</strong>.
         </div>
 
-        <div class="tanglish-box">
-          <strong>Step-by-Step Permission Guide (Tamil / Tanglish — vims2023@gmail.com):</strong><br/>
-          <strong>Method A — Fastest 2-Minute Setup (Graph API Explorer / System User Token):</strong><br/>
-          1. Ungal browser-il <strong>vims2023@gmail.com</strong> Facebook account-il login panni <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener" style="font-weight:700;text-decoration:underline;">Meta Graph API Explorer</a> (alladhu <a href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener" style="font-weight:700;text-decoration:underline;">Meta Business Settings → System Users</a>) open pannunga.<br/>
-          2. Valadhu pakkam <em>"Permissions"</em> dropdown-il indha 4 permissions-ai add pannunga: <code>ads_read</code>, <code>leads_retrieval</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code> (matrum <code>business_management</code>).<br/>
-          3. <strong>"Generate Access Token"</strong> click panni Facebook popup-il ungal VIMS Business, Ad Account matrum Facebook Page-ai tick panni Allow kudunga.<br/>
-          4. Andha Access Token-ai copy panni keezhe paste panni <strong>"Verify Token &amp; Discover Ad Accounts / Pages"</strong> click pannunga. (App ID &amp; Secret kuduthaal dashboard automatic-aa 60-day token-aa upgrade pannikkum).<br/><br/>
-          <strong>Method B — One-Click Browser OAuth Dialog:</strong><br/>
-          Ungal Meta App Settings → <em>Facebook Login → Valid OAuth Redirect URIs</em>-il <code>http://127.0.0.1:3400/api/meta/oauth-callback</code> add pannirundhaal, App ID &amp; App Secret enter panni <strong>"Launch Meta OAuth Dialog"</strong> click pannunga.
+        <div>
+          <label style="font-size:12.5px;font-weight:800;color:#0f172a;display:block;margin-bottom:5px;">
+            Paste Ads Manager Page Source (<code>Ctrl+U</code> → <code>Ctrl+A</code> → <code>Ctrl+C</code>) OR Paste <code>EAA...</code> Token:
+          </label>
+          <textarea id="metaAccessTokenInput" class="input" style="width:100%;height:78px;padding:8px 10px;font-family:monospace;resize:vertical;" placeholder="Paste Ctrl+U page source from adsmanager.facebook.com OR paste EAA... token here"></textarea>
         </div>
 
-        <div id="metaModalBlockerBox" class="source-banner blocked hidden" style="border-radius: 8px;"></div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-          <div class="filter-field">
-            <label for="metaAppIdInput">Meta App ID (For OAuth Dialog or 60-Day Long-Lived Token Exchange)</label>
-            <input id="metaAppIdInput" type="text" class="input" placeholder="e.g., 123456789012345" />
+        <div style="background:#f8fafd;border:1px dashed #cbd5e1;border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="font-size:12.5px;color:#334155;">
+            <strong>Option B:</strong> Select a saved Facebook Ads Manager <code>.html</code> file:
           </div>
-          <div class="filter-field">
-            <label for="metaAppSecretInput">Meta App Secret (Encrypted at rest on backend)</label>
-            <input id="metaAppSecretInput" type="password" class="input" placeholder="Paste App Secret (optional for token, required for OAuth)" />
+          <input id="adsManagerHtmlFile" type="file" accept=".html,.htm,.txt" style="font-size:12px;max-width:210px;" />
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;" class="hidden">
+          <div>
+            <input id="metaAppIdInput" type="text" class="input" style="width:100%;" placeholder="Optional App ID" />
+          </div>
+          <div>
+            <input id="metaAppSecretInput" type="password" class="input" style="width:100%;" placeholder="Optional App Secret" />
           </div>
         </div>
 
-        <div class="filter-field">
-          <label for="metaAccessTokenInput">Meta Graph API Access Token (Generated while logged into vims2023@gmail.com)</label>
-          <input id="metaAccessTokenInput" type="password" class="input" placeholder="Paste EAA... access token here (never paste your Facebook password or OTP)" />
-        </div>
-
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+        <div style="display:flex;gap:10px;align-items:center;">
           <button id="btnConnectMetaToken" type="button" class="btn btn-primary">
-            Verify Token &amp; Discover Ad Accounts / Pages
+            Connect &amp; Pull All My Real Facebook Ads, Images &amp; Videos
           </button>
-          <button id="btnLaunchMetaOAuth" type="button" class="btn btn-outline">
-            Launch Official Meta OAuth Dialog (vims2023@gmail.com)
-          </button>
+          <button id="btnLaunchMetaOAuth" type="button" class="btn btn-outline btn-sm hidden">Launch OAuth Dialog</button>
         </div>
-
-        <hr style="border: none; border-top: 1px solid #e2e8f0;" />
-
-        <h4 style="font-size: 14px; font-weight: 700;">Select Active Business, Ad Account &amp; Facebook Pages</h4>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-          <div class="filter-field">
-            <label for="metaSelectBusiness">Business Portfolio</label>
-            <select id="metaSelectBusiness" class="select">
-              <option value="">-- Discover assets first --</option>
-            </select>
-          </div>
-          <div class="filter-field">
-            <label for="metaSelectAdAccount">Meta Ad Account</label>
-            <select id="metaSelectAdAccount" class="select">
-              <option value="">-- Discover assets first --</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="filter-field">
-          <label>Connected Facebook Pages (For Instant Form Lead Retrieval)</label>
-          <div id="metaPagesCheckboxes" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; max-height: 120px; overflow-y: auto; font-size: 12.5px;">
-            No pages discovered yet.
-          </div>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-          <div class="filter-field">
-            <label for="metaAutoSyncMinutes">Automatic Background Sync Interval (While Local App Runs)</label>
-            <select id="metaAutoSyncMinutes" class="select">
-              <option value="15">Every 15 Minutes (Recommended)</option>
-              <option value="30">Every 30 Minutes</option>
-              <option value="60">Every 60 Minutes</option>
-              <option value="0">Manual Refresh Only</option>
-            </select>
-          </div>
-          <div class="filter-field">
-            <label for="metaLookbackDays">Historical Sync / Backfill Window</label>
-            <select id="metaLookbackDays" class="select">
-              <option value="30">Last 30 Days (Fast Refresh)</option>
-              <option value="90" selected>Last 90 Days (Recommended)</option>
-              <option value="365">Last 365 Days (Full Year Backfill)</option>
-              <option value="1095">Maximum Meta History (37 Months)</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="metaSetupFeedback" style="font-size: 12.5px; font-weight: 600;"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="btnSaveAssetSelection" type="button" class="btn btn-primary">Save Selection &amp; Sync All Campaigns / Ads / Leads Now</button>
+        <div id="metaSetupFeedback" style="font-size: 13px; font-weight: 700;"></div>
       </div>
     </div>
   </div>
 
-  <!-- ====================================================================
-       5. REPORT UPLOAD (CSV / XLSX) WITH COLUMN MAPPING PREVIEW MODAL
-       ==================================================================== -->
+  <!-- Upload CSV/XLSX Modal -->
   <div id="uploadReportModal" class="modal-backdrop hidden">
     <div class="modal-panel">
       <div class="modal-header">
@@ -814,145 +1468,201 @@
         <button id="btnCloseUploadModal" type="button" class="btn btn-outline btn-sm">✕ Close</button>
       </div>
       <div class="modal-body">
-        <div class="tanglish-box">
-          <strong>Tamil / Tanglish Guide:</strong> Meta Ads Manager-il irundhu export panna CSV alladhu Excel (.xlsx) file-ai upload pannunga. Column Mapping preview verify panniyadhum import pannalam. Idhu <em>"Uploaded Reports"</em> data source-il thaniyaaga save aagum (live API data-vudan silent-aa mix aagadhu).
-        </div>
-
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-          <div class="filter-field">
-            <label for="uploadReportType">Report Type</label>
-            <select id="uploadReportType" class="select">
-              <option value="auto">Auto-Detect (Ads Performance or Leads)</option>
-              <option value="performance">Campaign / Ad Daily Performance Report</option>
-              <option value="leads">Lead Form Submissions Export</option>
+          <div>
+            <label style="font-size:12px;font-weight:700;">Report Type</label>
+            <select id="uploadReportType" class="select" style="width:100%;">
+              <option value="auto">Auto-Detect (Ads or Leads)</option>
+              <option value="performance">Campaign / Ad Performance</option>
+              <option value="leads">Lead Form Submissions</option>
             </select>
           </div>
-          <div class="filter-field">
-            <label for="uploadFileInput">Select .CSV or .XLSX File</label>
-            <input id="uploadFileInput" type="file" accept=".csv,.xlsx,.tsv" class="input" style="padding-top: 5px;" />
+          <div>
+            <label style="font-size:12px;font-weight:700;">Select .CSV or .XLSX File</label>
+            <input id="uploadFileInput" type="file" accept=".csv,.xlsx,.tsv" class="input" style="width:100%;padding-top:6px;" />
           </div>
         </div>
-
-        <div id="uploadPreviewSection" class="hidden" style="display: flex; flex-direction: column; gap: 12px;">
-          <div id="uploadWarningsBox" style="font-size: 12.5px; color: #b45309; background: #fffbeb; padding: 10px; border-radius: 6px; border: 1px solid #fde68a;" class="hidden"></div>
-
-          <h4 style="font-size: 13.5px; font-weight: 700;">Column Mapping Preview (Verify before importing)</h4>
-          <div id="uploadMappingGrid" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; background: #f8fafc; padding: 12px; border-radius: 6px; border: 1px solid #e2e8f0;"></div>
-
-          <h4 style="font-size: 13.5px; font-weight: 700;">First 5 Sample Rows</h4>
-          <div id="uploadSampleTableWrap" class="table-scroll" style="max-height: 180px; border: 1px solid #e2e8f0; border-radius: 6px;"></div>
+        <div id="uploadPreviewSection" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div id="uploadMappingGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"></div>
+          <div id="uploadSampleTableWrap" style="max-height:180px;overflow:auto;"></div>
         </div>
-
-        <div id="uploadFeedbackMsg" style="font-size: 12.5px; font-weight: 600;"></div>
+        <div id="uploadFeedbackMsg" style="font-size:12.5px;font-weight:600;"></div>
       </div>
       <div class="modal-footer">
-        <button id="btnCommitUpload" type="button" class="btn btn-primary" disabled>
-          Import &amp; View Uploaded Report
-        </button>
+        <button id="btnCommitUpload" type="button" class="btn btn-primary btn-sm" disabled>Import Report</button>
       </div>
     </div>
   </div>
 
-  <!-- ====================================================================
-       6. PLANNED BUDGET MANAGER MODAL (Section 4)
-       ==================================================================== -->
+  <!-- Planned Budget Modal -->
   <div id="budgetModal" class="modal-backdrop hidden">
-    <div class="modal-panel" style="max-width: 640px;">
+    <div class="modal-panel" style="max-width: 560px;">
       <div class="modal-header">
-        <h3>Manage Planned Advertising Spending Plan</h3>
+        <h3>Manage Planned Budget &amp; Balance</h3>
         <button id="btnCloseBudgetModal" type="button" class="btn btn-outline btn-sm">✕ Close</button>
       </div>
       <div class="modal-body">
-        <p style="font-size: 12.5px; color: #475569;">
-          Enter your internal spending plan for a specific period and scope. The dashboard calculates remaining planned budget by subtracting actual reported ad spend for that exact same scope and date range.
-        </p>
-
-        <form id="budgetForm" style="display: flex; flex-direction: column; gap: 12px;">
-          <div class="filter-field">
-            <label for="planNameInput">Plan Label</label>
-            <input id="planNameInput" type="text" class="input" placeholder="e.g., November 2026 Hospital & Academy Lead Budget" required />
+        <form id="budgetForm" style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <label style="font-size:12px;font-weight:700;">Plan Name</label>
+            <input id="planNameInput" type="text" class="input" style="width:100%;" placeholder="e.g., VIMS Monthly Meta Ads Plan" required />
           </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-            <div class="filter-field">
-              <label for="planScopeType">Budget Scope</label>
-              <select id="planScopeType" class="select">
-                <option value="account">All Campaigns (Account-Wide)</option>
-                <option value="campaign">Specific Campaign Only</option>
-              </select>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+            <div>
+              <label style="font-size:12px;font-weight:700;">Start Date</label>
+              <input id="planStartDate" type="date" class="input" style="width:100%;" required />
             </div>
-            <div class="filter-field">
-              <label for="planScopeCampaign">Target Campaign (if Campaign Scope)</label>
-              <select id="planScopeCampaign" class="select" disabled>
-                <option value="">All Campaigns</option>
-              </select>
+            <div>
+              <label style="font-size:12px;font-weight:700;">End Date</label>
+              <input id="planEndDate" type="date" class="input" style="width:100%;" required />
+            </div>
+            <div>
+              <label style="font-size:12px;font-weight:700;">Budget Amount (₹)</label>
+              <input id="planAmountInput" type="number" step="0.01" class="input" style="width:100%;" placeholder="40000" required />
             </div>
           </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
-            <div class="filter-field">
-              <label for="planStartDate">Start Date</label>
-              <input id="planStartDate" type="date" class="input" required />
-            </div>
-            <div class="filter-field">
-              <label for="planEndDate">End Date</label>
-              <input id="planEndDate" type="date" class="input" required />
-            </div>
-            <div class="filter-field">
-              <label for="planAmountInput">Planned Budget Amount</label>
-              <input id="planAmountInput" type="number" step="0.01" min="1" class="input" placeholder="e.g., 75000" required />
-            </div>
-          </div>
-
-          <button type="submit" class="btn btn-primary" style="align-self: flex-start;">Save Planned Budget</button>
+          <button type="submit" class="btn btn-primary btn-sm" style="align-self:flex-start;">Save Budget Plan</button>
         </form>
-
-        <hr style="border: none; border-top: 1px solid #e2e8f0;" />
-        <h4 style="font-size: 13.5px; font-weight: 700;">Saved Spending Plans</h4>
-        <div id="savedPlansList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+        <div id="savedPlansList" style="display:flex;flex-direction:column;gap:8px;margin-top:8px;"></div>
       </div>
     </div>
   </div>
 
-  <!-- ====================================================================
-       7. CONFIGURABLE PERFORMANCE TARGETS MODAL ("What Needs Attention?")
-       ==================================================================== -->
+  <!-- Review Targets Modal -->
   <div id="targetsModal" class="modal-backdrop hidden">
-    <div class="modal-panel" style="max-width: 560px;">
+    <div class="modal-panel" style="max-width: 480px;">
       <div class="modal-header">
-        <h3>Configure "What Needs Attention?" Review Thresholds</h3>
+        <h3>Configure Alert Thresholds</h3>
         <button id="btnCloseTargetsModal" type="button" class="btn btn-outline btn-sm">✕ Close</button>
       </div>
       <div class="modal-body">
-        <p style="font-size: 12.5px; color: #475569;">
-          Set your VIMS Enterprise target thresholds. We evaluate campaigns and ads against these explainable rules and your account's own history — never invented industry benchmarks.
-        </p>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-          <div class="filter-field">
-            <label for="targetCplInput">Target Cost Per Form Lead (CPL)</label>
-            <input id="targetCplInput" type="number" step="1" class="input" value="250" />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <label style="font-size:12px;font-weight:700;">Target CPL (₹)</label>
+            <input id="targetCplInput" type="number" class="input" style="width:100%;" value="250" />
           </div>
-          <div class="filter-field">
-            <label for="targetZeroLeadSpendInput">Alert Spend with Zero Leads</label>
-            <input id="targetZeroLeadSpendInput" type="number" step="10" class="input" value="400" />
+          <div>
+            <label style="font-size:12px;font-weight:700;">Zero-Lead Spend Alert (₹)</label>
+            <input id="targetZeroLeadSpendInput" type="number" class="input" style="width:100%;" value="400" />
           </div>
-          <div class="filter-field">
-            <label for="targetMinCtrInput">Minimum Link CTR (%)</label>
-            <input id="targetMinCtrInput" type="number" step="0.05" class="input" value="0.85" />
+          <div>
+            <label style="font-size:12px;font-weight:700;">Min Link CTR (%)</label>
+            <input id="targetMinCtrInput" type="number" step="0.05" class="input" style="width:100%;" value="0.85" />
           </div>
-          <div class="filter-field">
-            <label for="targetMinConvInput">Minimum Click-to-Form-Lead Rate (%)</label>
-            <input id="targetMinConvInput" type="number" step="0.5" class="input" value="6.0" />
+          <div>
+            <label style="font-size:12px;font-weight:700;">Min Click-to-Lead (%)</label>
+            <input id="targetMinConvInput" type="number" step="0.5" class="input" style="width:100%;" value="6.0" />
           </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button id="btnSaveTargets" type="button" class="btn btn-primary">Save Review Targets</button>
+        <button id="btnSaveTargets" type="button" class="btn btn-primary btn-sm">Save Thresholds</button>
       </div>
     </div>
   </div>
 
-  <script src="./vims-cloud-data.js"></script>
-  <script src="./app.js"></script>
+  <!-- Individual Ads Spend Breakdown & Facebook Billing Details Modal (Opens when clicking Total Ads Cost or Current Balance card) -->
+  <div id="adSpendBreakdownModal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width: 1020px; width: 95vw; max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header" style="background: #0f172a; color: #fff; border-radius: 14px 14px 0 0; padding: 14px 20px;">
+        <div>
+          <h3 style="color: #fff; font-size: 17px; font-weight: 800;">📢 Facebook Ads Manager — Spend Breakdown &amp; Billing Balance (BEE • 1717025589122647)</h3>
+          <div style="font-size: 12px; color: #cbd5e1; margin-top: 2px;">
+            Exact post-by-post amount spent in Facebook Ads Manager + Current Balance &amp; Prepaid Funds in Billing &amp; Payments.
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" style="background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.25);" onclick="document.getElementById('adSpendBreakdownModal').classList.add('hidden')">
+          ✕ Close
+        </button>
+      </div>
+      <div class="modal-body" style="padding: 18px 20px; overflow-y: auto; flex: 1;" id="adSpendBreakdownBody"></div>
+    </div>
+  </div>
+
+  <!-- Excel Sheet Full-Page Viewer & Download Choice Modal -->
+  <div id="excelViewerModal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width: 1120px; width: 95vw; max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header" style="background: #0f172a; color: #fff; border-radius: 14px 14px 0 0; padding: 14px 20px;">
+        <div>
+          <h3 style="color: #fff; font-size: 17px; font-weight: 800;">📊 VIMS Enterprise — Live Excel Sheet (View on Page or Download for Manager)</h3>
+          <div style="font-size: 12px; color: #cbd5e1; margin-top: 2px;">
+            View all customer leads, follow-up statuses, and ad spend directly on this page — or download as an Excel (.xlsx) file to share with your Manager.
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; font-weight: 800; padding: 0 14px; height: 34px;" onclick="downloadExcelDirectForManager()">
+            ⬇ Download Excel (.xlsx) for Manager
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" style="background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.25);" onclick="document.getElementById('excelViewerModal').classList.add('hidden')">
+            ✕ Close
+          </button>
+        </div>
+      </div>
+      <div class="modal-body" style="padding: 16px 20px; overflow-y: auto; flex: 1;">
+        <!-- Sheet Tabs & Quick Summary -->
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+          <div class="seg-tabs">
+            <button type="button" class="seg-tab active" id="excelTabLeads" onclick="switchExcelModalTab('leads')">👥 Customer Leads &amp; Follow-up Sheet</button>
+            <button type="button" class="seg-tab" id="excelTabAds" onclick="switchExcelModalTab('ads')">📢 Ads Spend &amp; Budget Sheet</button>
+          </div>
+          <div id="excelModalSummaryPills" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px;"></div>
+        </div>
+        <div id="excelModalTableContainer" style="border: 1px solid #cbd5e1; border-radius: 8px; overflow: auto; max-height: 62vh; background: #fff;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Full-Screen Ad Poster & Carousel Lightbox Viewer (Never leaves Ads Performance!) -->
+  <div id="adMediaLightboxModal" class="hidden" onclick="if(event.target===this) closeAdMediaLightbox()" style="position:fixed;inset:0;z-index:9999;background:rgba(4,7,6,0.92);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:16px 20px;box-sizing:border-box;">
+    <!-- Top Controls Bar -->
+    <div style="width:100%;max-width:1100px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <button type="button" class="btn btn-outline btn-sm" style="height:34px;padding:0 13px;font-size:12.5px;font-weight:800;background:#141a14;border-color:#2e3b2d;color:#f4f7f2;" onclick="closeAdMediaLightbox()">
+          ← Back to Ads
+        </button>
+        <div style="min-width:0;">
+          <div id="adLightboxTitle" style="font-size:15px;font-weight:900;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Ad Poster</div>
+          <div id="adLightboxCounter" style="font-size:11.5px;font-weight:700;color:#9ef01a;">Photo 1 of 1</div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="btnAdLightboxGridToggle" type="button" class="btn btn-outline btn-sm hidden" style="height:34px;padding:0 13px;font-size:12px;font-weight:800;background:#141a14;border-color:#9ef01a;color:#9ef01a;" onclick="toggleAdLightboxGridMode()">
+          🖼️ View All Photos
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" style="height:34px;padding:0 15px;font-size:13px;font-weight:900;" onclick="closeAdMediaLightbox()" title="Close (Esc)">
+          ✕ Close
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Image Stage OR All-Photos Grid -->
+    <div style="position:relative;flex:1;width:100%;max-width:1100px;display:flex;align-items:center;justify-content:center;min-height:0;margin:12px 0;">
+      <!-- Single / Carousel Slide View -->
+      <div id="adLightboxSingleStage" style="position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
+        <button id="btnAdLightboxPrev" type="button" class="hidden" onclick="stepAdLightbox(-1)" style="position:absolute;left:4px;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(158,240,26,0.55);background:rgba(10,14,12,0.88);color:#ffffff;font-size:28px;font-weight:900;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,0.5);" title="Previous Photo (←)">‹</button>
+        <img id="adLightboxMainImg" src="" alt="Ad Poster Preview" style="max-width:calc(100% - 116px);max-height:74vh;object-fit:contain;border-radius:12px;box-shadow:0 20px 55px rgba(0,0,0,0.75);background:#0c100d;border:1px solid rgba(255,255,255,0.12);" />
+        <button id="btnAdLightboxNext" type="button" class="hidden" onclick="stepAdLightbox(1)" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(158,240,26,0.55);background:rgba(10,14,12,0.88);color:#ffffff;font-size:28px;font-weight:900;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,0.5);" title="Next Photo (→)">›</button>
+      </div>
+
+      <!-- All Carousel Photos Side-by-Side Grid View -->
+      <div id="adLightboxAllGrid" class="hidden" style="width:100%;max-height:76vh;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;padding:8px;"></div>
+    </div>
+
+    <!-- Bottom Thumbnail Filmstrip (All Carousel Images) -->
+    <div id="adLightboxThumbs" class="hidden" style="width:100%;max-width:1100px;display:flex;align-items:center;justify-content:center;gap:10px;overflow-x:auto;padding:8px 10px;background:rgba(15,20,16,0.9);border:1px solid #263125;border-radius:12px;"></div>
+  </div>
+
+  <!-- ====================================================================
+       OVERVIEW WEBSITE / WHATSAPP POSTER CUSTOMERS SHEET MODAL (Zero Endless Scroll!)
+       ==================================================================== -->
+  <div id="overviewChannelSheetModal" class="hidden" style="position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,0.55);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this) closeOverviewChannelSheet()">
+    <div class="white-card" style="width:100%;max-width:1180px;max-height:92vh;overflow-y:auto;padding:18px 22px;border:1px solid var(--border-strong);box-shadow:0 24px 55px rgba(15,23,42,0.28);">
+      <div id="overviewChannelSheetBody"></div>
+    </div>
+  </div>
+
+  <script src="./vims-cloud-data.js?v=20261203_10"></script>
+  <script src="./app.js?v=20261203_10"></script>
 </body>
 </html>

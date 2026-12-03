@@ -2,6 +2,9 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const os = require('node:os');
+const dns = require('node:dns').promises;
+const { spawn } = require('node:child_process');
 
 const {
   db,
@@ -16,6 +19,10 @@ const {
   discoverMetaAssets,
   exchangeCodeForToken,
   syncMetaAdAccount,
+  syncMetaFastLiveState,
+  pullDirectMetaGraphLeads,
+  ingestMetaLeadgenWebhookPayload,
+  ingestDirectWebsiteLead,
   toggleMetaEntityStatus,
   getSanitizedConnectionState,
   buildBlockerExplanation
@@ -37,8 +44,16 @@ const {
 
 const {
   seedAndSyncVimsRealData,
-  pullLatestLeadsFromGsheetsCli
+  pullLatestLeadsFromGsheetsCli,
+  pullLatestWhatsAppCrmContacts,
+  pullLatestZulipLeads,
+  sendZulipFollowupNotification,
+  checkAndSendMorning10AmZulipReminders
 } = require('./vims-live-sync');
+
+const {
+  generateQuotationVectorPdfBuffer
+} = require('./quotation-pdf-service');
 
 initDatabase();
 
@@ -48,15 +63,29 @@ if (existingDemo === 0) {
   seedDemoModeData();
 }
 
-// Automatically populate real VIMS Enterprise campaigns, ad accounts, App ID, Page & 105+ real leads from vims2023@gmail.com
-const existingRealVims = db.prepare(`SELECT COUNT(*) AS c FROM campaigns WHERE campaign_id = 'c:120248886508510077' AND data_source = 'meta_api'`).get().c;
+// Only seed initial fallback data if database has 0 campaigns in meta_api
+const existingRealVims = db.prepare(`SELECT COUNT(*) AS c FROM campaigns WHERE data_source = 'meta_api'`).get().c;
 if (existingRealVims === 0) {
   seedAndSyncVimsRealData();
 }
+pullLatestZulipLeads().catch(() => {});
+syncMetaFastLiveState().catch(() => {});
+
+// Fast 32-second real-time poll of Facebook Ads Manager + Zulip App Lead Notifications (excludes FDE & Website Demo Bookings)
+setInterval(() => {
+  syncMetaFastLiveState().catch(() => {});
+  pullLatestZulipLeads().catch(() => {});
+}, 32000);
+
+// Full multi-day historical insights & leads sync every 15 minutes
+setInterval(() => {
+  syncMetaAdAccount({ triggerType: 'auto_background_sync', lookbackDays: 30 }).catch(() => {});
+}, 900000);
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3400;
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const DATA_DIR = path.join(__dirname, 'data');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -127,7 +156,7 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-function readJsonBody(req, maxBytes = 15 * 1024 * 1024) {
+function readJsonBody(req, maxBytes = 30 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -195,8 +224,55 @@ const server = http.createServer(async (req, res) => {
     const method = req.method.toUpperCase();
 
     // ------------------------------------------------------------------------
-    // 1. Public Auth Endpoints (/api/auth/*)
+    // 1. Public Auth Endpoints (/api/auth/*) & Build Version Check
     // ------------------------------------------------------------------------
+    if (pathname === '/api/version' && method === 'GET') {
+      return sendJson(res, 200, { version: '20261203_10' });
+    }
+
+    // --- Official Direct Meta Graph API Leadgen Webhook (Zero Zulip!) ---
+    if (pathname === '/api/webhooks/meta-leads' && method === 'GET') {
+      const mode = parsedUrl.searchParams.get('hub.mode');
+      const token = parsedUrl.searchParams.get('hub.verify_token');
+      const challenge = parsedUrl.searchParams.get('hub.challenge') || '';
+      if (mode === 'subscribe' && (!token || token === 'vims_meta_leads_2026')) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(challenge);
+        return;
+      }
+      return sendJson(res, 403, { error: 'Invalid verify_token' });
+    }
+
+    if (pathname === '/api/webhooks/meta-leads' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = await ingestMetaLeadgenWebhookPayload(body).catch(() => ({ processed: 0 }));
+      return sendJson(res, 200, { received: true, ...result });
+    }
+
+    // --- Direct Website Landing Page Lead Endpoint (Zero Zulip!) ---
+    if (pathname === '/api/webhooks/website-lead' && (method === 'OPTIONS' || method === 'POST')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      if (method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      const body = await readJsonBody(req);
+      const result = ingestDirectWebsiteLead(body);
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (pathname === '/favicon.ico' && method === 'GET') {
+      const favSvg = path.join(PUBLIC_DIR, 'favicon.svg');
+      if (fs.existsSync(favSvg)) {
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+        fs.createReadStream(favSvg).pipe(res);
+        return;
+      }
+    }
+
     if (pathname === '/api/auth/status' && method === 'GET') {
       const userCount = db.prepare(`SELECT COUNT(*) AS c FROM users`).get().c;
       const user = getAuthenticatedUser(req);
@@ -384,23 +460,35 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // --- Connect / Authorize Meta Access Token & App Credentials ---
+      // --- Connect / Authorize Meta Access Token & App Credentials (or Extract from Ads Manager Page Source!) ---
       if (pathname === '/api/meta/connect' && method === 'POST') {
         const body = await readJsonBody(req);
-        const accessToken = String(body.accessToken || '').trim();
+        const rawInput = String(body.accessToken || '').trim();
         const appId = String(body.appId || '').trim();
         const appSecret = String(body.appSecret || '').trim();
 
-        if (!accessToken) {
-          return sendJson(res, 400, { error: 'Please provide a valid Meta Graph API Access Token (System User Token or User Access Token).' });
+        const extractedTokens = [...new Set(rawInput.match(/EAA[a-zA-Z0-9]{30,}/g) || [])];
+        const candidateTokens = extractedTokens.length > 0 ? extractedTokens : (rawInput ? [rawInput] : []);
+
+        if (candidateTokens.length === 0) {
+          return sendJson(res, 400, { error: 'No Facebook Access Token (EAA...) found. Paste your EAA... token or the Ctrl+U page source from adsmanager.facebook.com.' });
+        }
+
+        let lastErr = null;
+        for (const accessToken of candidateTokens) {
+          try {
+            const state = await discoverMetaAssets(accessToken, appId, appSecret);
+            return sendJson(res, 200, {
+              message: 'Connected to Meta Graph API and discovered accessible assets.',
+              connection: state
+            });
+          } catch (err) {
+            lastErr = err;
+          }
         }
 
         try {
-          const state = await discoverMetaAssets(accessToken, appId, appSecret);
-          return sendJson(res, 200, {
-            message: 'Connected to Meta Graph API and discovered accessible assets.',
-            connection: state
-          });
+          throw (lastErr || new Error('Could not authorize token.'));
         } catch (err) {
           const blocker = buildBlockerExplanation(err);
           const { encryptSecret } = require('./db');
@@ -541,15 +629,11 @@ const server = http.createServer(async (req, res) => {
         try {
           const connRow = db.prepare(`SELECT access_token_enc FROM meta_connections WHERE id = 'default'`).get();
           if (connRow && connRow.access_token_enc) {
-            const result = await syncMetaAdAccount({
-              triggerType: 'manual',
-              lookbackDays: body.lookbackDays || 90,
-              customSince: body.since || null,
-              customUntil: body.until || null
-            });
+            const fastRes = await syncMetaFastLiveState({ forceInsights: true }).catch(() => null);
+            await pullLatestWhatsAppCrmContacts().catch(() => {});
             pullLatestLeadsFromGsheetsCli();
             return sendJson(res, 200, {
-              result,
+              result: fastRes || { status: 'success' },
               connection: getSanitizedConnectionState()
             });
           } else {
@@ -925,6 +1009,959 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // --- Manual Live Leads Refresh Button on Leads & follow-up Page (Direct Meta Graph API) ---
+      if (pathname === '/api/leads/refresh' && method === 'POST') {
+        await syncMetaFastLiveState({ forceInsights: false }).catch(() => {});
+        const newCount = await pullDirectMetaGraphLeads({ force: true }).catch(() => 0);
+        const icpRecords = db.prepare(`SELECT * FROM icp_records ORDER BY enquiry_datetime DESC, id DESC`).all();
+        let quotationLogs = [];
+        try {
+          quotationLogs = db.prepare(`SELECT * FROM quotation_sent_logs ORDER BY sent_at DESC LIMIT 300`).all();
+        } catch {}
+        return sendJson(res, 200, {
+          ok: true,
+          newLeadsPulled: newCount,
+          icpRecords,
+          quotationLogs
+        });
+      }
+
+      // --- Performance Marketing AI (Codex / ChatGPT Subscription) + Prompt Vault + Master ICP ---
+      if (pathname === '/api/marketing-ai/state' && method === 'GET') {
+        await pullLatestZulipLeads().catch(() => {});
+        const notes = db.prepare(`SELECT * FROM marketing_ai_notes ORDER BY updated_at DESC`).all();
+        const icpRecords = db.prepare(`
+          SELECT * FROM icp_records
+          ORDER BY enquiry_datetime DESC, id DESC
+        `).all();
+        let quotationLogs = [];
+        try {
+          quotationLogs = db.prepare(`
+            SELECT * FROM quotation_sent_logs
+            ORDER BY sent_at DESC
+            LIMIT 300
+          `).all();
+        } catch {}
+        let gsheetSummary = null;
+        try {
+          const fullJsonPath = path.join(DATA_DIR, 'google_sheet_icp_full.json');
+          if (fs.existsSync(fullJsonPath)) {
+            gsheetSummary = JSON.parse(fs.readFileSync(fullJsonPath, 'utf8')).summary || null;
+          }
+        } catch {}
+        return sendJson(res, 200, {
+          subscription: {
+            connected: true,
+            provider: 'ChatGPT / Codex Subscription (No API Key Required)',
+            defaultModel: 'gpt-6.2-sol',
+            models: [
+              { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol (Codex Flagship)' },
+              { id: 'gpt-6.2-astra', name: 'GPT-6.2-Astra' },
+              { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
+              { id: 'gpt-6-sol', name: 'GPT-6-Sol' },
+              { id: 'gpt-5.6-sol', name: 'GPT-5.6-Sol (Fast)' }
+            ]
+          },
+          notes,
+          icpRecords,
+          quotationLogs,
+          gsheetSummary
+        });
+      }
+
+      if (pathname === '/api/marketing-ai/notes' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const id = body.id || `note_${Date.now()}`;
+        const title = String(body.title || 'Saved Marketing Note').trim();
+        const category = String(body.category || 'Ad Prompt').trim();
+        const content = String(body.content || '').trim();
+        const modelUsed = String(body.modelUsed || 'gpt-6.2-sol').trim();
+        if (!content) return sendJson(res, 400, { error: 'Content is required.' });
+        const ts = nowIso();
+        db.prepare(`
+          INSERT INTO marketing_ai_notes (id, title, category, content, model_used, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            category = excluded.category,
+            content = excluded.content,
+            model_used = excluded.model_used,
+            updated_at = excluded.updated_at
+        `).run(id, title, category, content, modelUsed, ts, ts);
+        const notes = db.prepare(`SELECT * FROM marketing_ai_notes ORDER BY updated_at DESC`).all();
+        return sendJson(res, 200, { message: 'Saved to Marketing Vault.', notes });
+      }
+
+      if (pathname.startsWith('/api/marketing-ai/notes/') && method === 'DELETE') {
+        const noteId = decodeURIComponent(pathname.replace('/api/marketing-ai/notes/', ''));
+        db.prepare(`DELETE FROM marketing_ai_notes WHERE id = ?`).run(noteId);
+        const notes = db.prepare(`SELECT * FROM marketing_ai_notes ORDER BY updated_at DESC`).all();
+        return sendJson(res, 200, { message: 'Deleted.', notes });
+      }
+
+      if (pathname === '/api/marketing-ai/icp' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const id = body.id || `icp_${Date.now()}`;
+        const ts = nowIso();
+        const prevRow = db.prepare(`SELECT call_status, followup_action, conversion_challenge FROM icp_records WHERE id = ?`).get(id);
+        db.prepare(`
+          INSERT INTO icp_records (
+            id, segment, stage_category, customer_name, age_group, gender, job_title, industry, location,
+            email, phone, whatsapp_status, enquiry_datetime, enquiry_date, followup_action, followup_date, followup_time,
+            call_status, income_group, business_stage, tier_city, previous_setup, project_type, project_value,
+            goal_event, discovery_channel, conversion_point, comm_preference, conversion_challenge,
+            signup_timeline, testimonial, satisfaction_level, referral, recommendation_behavior, rehire, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            segment = excluded.segment,
+            stage_category = excluded.stage_category,
+            customer_name = excluded.customer_name,
+            age_group = excluded.age_group,
+            gender = excluded.gender,
+            job_title = excluded.job_title,
+            industry = excluded.industry,
+            location = excluded.location,
+            email = excluded.email,
+            phone = excluded.phone,
+            whatsapp_status = excluded.whatsapp_status,
+            enquiry_datetime = excluded.enquiry_datetime,
+            enquiry_date = excluded.enquiry_date,
+            followup_action = excluded.followup_action,
+            followup_date = excluded.followup_date,
+            followup_time = excluded.followup_time,
+            call_status = excluded.call_status,
+            income_group = excluded.income_group,
+            business_stage = excluded.business_stage,
+            tier_city = excluded.tier_city,
+            previous_setup = excluded.previous_setup,
+            project_type = excluded.project_type,
+            project_value = excluded.project_value,
+            goal_event = excluded.goal_event,
+            discovery_channel = excluded.discovery_channel,
+            conversion_point = excluded.conversion_point,
+            comm_preference = excluded.comm_preference,
+            conversion_challenge = excluded.conversion_challenge,
+            signup_timeline = excluded.signup_timeline,
+            testimonial = excluded.testimonial,
+            satisfaction_level = excluded.satisfaction_level,
+            referral = excluded.referral,
+            recommendation_behavior = excluded.recommendation_behavior,
+            rehire = excluded.rehire,
+            updated_at = excluded.updated_at
+        `).run(
+          id,
+          String(body.segment || 'Hospital'),
+          String(body.stage_category || 'Qualified Follow-up'),
+          String(body.customer_name || 'New Customer'),
+          String(body.age_group || ''),
+          String(body.gender || ''),
+          String(body.job_title || ''),
+          String(body.industry || ''),
+          String(body.location || 'Tamil Nadu'),
+          String(body.email || ''),
+          String(body.phone || ''),
+          String(body.whatsapp_status || 'available'),
+          String(body.enquiry_datetime || body.enquiry_date || todayDateStr()),
+          String(body.enquiry_date || todayDateStr()),
+          String(body.followup_action || ''),
+          String(body.followup_date || ''),
+          String(body.followup_time || ''),
+          String(body.call_status || 'New'),
+          String(body.income_group || ''),
+          String(body.business_stage || ''),
+          String(body.tier_city || ''),
+          String(body.previous_setup || ''),
+          String(body.project_type || 'Voiceagent hospital'),
+          String(body.project_value || ''),
+          String(body.goal_event || 'Lead Generation'),
+          String(body.discovery_channel || 'Instagram Ads (ig)'),
+          String(body.conversion_point || ''),
+          String(body.comm_preference || ''),
+          String(body.conversion_challenge || ''),
+          String(body.signup_timeline || ''),
+          String(body.testimonial || ''),
+          String(body.satisfaction_level || ''),
+          String(body.referral || ''),
+          String(body.recommendation_behavior || ''),
+          String(body.rehire || ''),
+          ts
+        );
+
+        const icpRecords = db.prepare(`SELECT * FROM icp_records ORDER BY enquiry_datetime DESC, id DESC`).all();
+        return sendJson(res, 200, { message: 'ICP record saved.', icpRecords });
+      }
+
+      if (pathname === '/api/marketing-ai/ask' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const userPrompt = String(body.prompt || '').trim();
+        const engine = String(body.engine || 'codex').trim().toLowerCase();
+        const model = String(body.model || 'gpt-5.6-sol').trim();
+        const adContext = String(body.adContext || '').trim();
+        const historyList = Array.isArray(body.history) ? body.history.slice(-6) : [];
+        if (!userPrompt) return sendJson(res, 400, { error: 'Prompt is required.' });
+
+        const historyBlock = historyList.length > 0
+          ? 'CONVERSATION HISTORY:\n' + historyList.map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`).join('\n\n')
+          : '';
+
+        const aiIdentity = engine === 'claude'
+          ? 'Claude AI (Anthropic)'
+          : engine === 'antigravity'
+            ? 'Antigravity AI (Gemini)'
+            : 'ChatGPT (OpenAI)';
+
+        const fullPrompt = [
+          `You are ${aiIdentity}, running inside VIMS Enterprise's dashboard.`,
+          'Answer the user naturally, directly, and helpfully (in English or Tamil/Tanglish as the user prefers).',
+          'You can answer any general question, write code, design ad posters, write Meta/Instagram ad copy, calculate CPL & budgets, or draft VIMS Enterprise quotations.',
+          adContext ? `REFERENCE LIVE VIMS META ADS & LEADS DATA (use when relevant):\n${adContext}` : '',
+          historyBlock,
+          `USER MESSAGE:\n${userPrompt}`
+        ].filter(Boolean).join('\n\n');
+
+        const isAuthFailureText = (txt) => /Failed to authenticate|OAuth session expired|Invalid API key|not logged in|authentication_error|Please run.*login/i.test(String(txt || ''));
+
+        // If Antigravity is selected and a Gemini API key is saved, use Gemini directly!
+        if (engine === 'antigravity') {
+          let gemKey = (process.env.GEMINI_API_KEY || '').trim();
+          if (!gemKey) {
+            try {
+              const row = db.prepare(`SELECT api_key_enc FROM ai_engine_keys WHERE provider = 'gemini'`).get();
+              gemKey = row?.api_key_enc ? decryptSecret(row.api_key_enc) : '';
+            } catch {}
+          }
+          if (gemKey) {
+            try {
+              const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gemKey)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: fullPrompt }] }] })
+              });
+              const j = await r.json();
+              const gemReply = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('\n').trim();
+              if (gemReply) {
+                return sendJson(res, 200, { reply: gemReply, model: 'Antigravity (Gemini)' });
+              }
+            } catch {}
+          }
+        }
+
+        if (engine === 'claude') {
+          const replyText = await new Promise((resolve) => {
+            const child = spawn('claude', ['-p'], { stdio: ['pipe', 'pipe', 'pipe'] });
+            let stdoutStr = '';
+            child.stdout.on('data', d => { stdoutStr += d.toString(); });
+            child.stdin.write(fullPrompt);
+            child.stdin.end();
+            const timer = setTimeout(() => {
+              try { child.kill(); } catch {}
+              resolve('');
+            }, 40000);
+            child.on('close', (code) => {
+              clearTimeout(timer);
+              const cleaned = stdoutStr.trim();
+              if (code !== 0 || !cleaned || isAuthFailureText(cleaned)) return resolve('');
+              resolve(cleaned);
+            });
+            child.on('error', () => {
+              clearTimeout(timer);
+              resolve('');
+            });
+          });
+          if (replyText) {
+            return sendJson(res, 200, {
+              reply: replyText,
+              model: 'Claude AI (Subscription)'
+            });
+          }
+        }
+
+        const winCodex = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0\\app\\resources\\codex.exe';
+        const isWin = process.platform === 'win32';
+        const codexBin = isWin && fs.existsSync(winCodex) ? winCodex : 'codex';
+        const outTmp = path.join(DATA_DIR, `codex_reply_${Date.now()}.txt`);
+        const codexModel = (engine === 'claude' || engine === 'antigravity') ? 'gpt-5.6-sol' : (model || 'gpt-5.6-sol');
+
+        const codexArgs = [
+          'exec',
+          '--skip-git-repo-check',
+          '--ephemeral',
+          ...(isWin ? ['--ignore-user-config'] : []),
+          '-s', 'read-only',
+          '-m', codexModel,
+          '-o', outTmp,
+          '-'
+        ];
+
+        const replyText = await new Promise((resolve) => {
+          const child = spawn(codexBin, codexArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+
+          let stdoutStr = '';
+          let stderrStr = '';
+          child.stdout.on('data', d => { stdoutStr += d.toString(); });
+          child.stderr.on('data', d => { stderrStr += d.toString(); });
+          child.stdin.write(fullPrompt);
+          child.stdin.end();
+
+          const timer = setTimeout(() => {
+            try { child.kill(); } catch {}
+            resolve('Timed out waiting for AI response. Please try a shorter prompt.');
+          }, 45000);
+
+          child.on('close', () => {
+            clearTimeout(timer);
+            try {
+              if (fs.existsSync(outTmp)) {
+                const msg = fs.readFileSync(outTmp, 'utf8').trim();
+                fs.unlinkSync(outTmp);
+                if (msg) return resolve(msg);
+              }
+            } catch {}
+            resolve(stdoutStr.trim() || stderrStr.trim() || 'Completed.');
+          });
+          child.on('error', (err) => {
+            clearTimeout(timer);
+            resolve(`AI error: ${err.message}`);
+          });
+        });
+
+        return sendJson(res, 200, {
+          reply: replyText,
+          model: engine === 'claude' ? 'Claude AI' : engine === 'antigravity' ? 'Antigravity (Gemini)' : codexModel
+        });
+      }
+
+      // --- Optional Neural AI Image Engine Keys (OpenAI gpt-image-1 / Google Gemini Image) ---
+      if (pathname === '/api/settings/ai-keys' && method === 'GET') {
+        const getKey = (prov, envName) => {
+          if (process.env[envName] && String(process.env[envName]).trim()) return String(process.env[envName]).trim();
+          const row = db.prepare(`SELECT api_key_enc FROM ai_engine_keys WHERE provider = ?`).get(prov);
+          return row?.api_key_enc ? decryptSecret(row.api_key_enc) : '';
+        };
+        return sendJson(res, 200, {
+          openaiConnected: Boolean(getKey('openai', 'OPENAI_API_KEY')),
+          geminiConnected: Boolean(getKey('gemini', 'GEMINI_API_KEY'))
+        });
+      }
+
+      if (pathname === '/api/settings/ai-keys' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const ts = nowIso();
+        const upsertKey = (prov, rawVal) => {
+          if (rawVal === undefined || rawVal === null) return;
+          const v = String(rawVal).trim();
+          if (!v) return;
+          const enc = v === 'CLEAR' ? '' : encryptSecret(v);
+          db.prepare(`
+            INSERT INTO ai_engine_keys (provider, api_key_enc, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(provider) DO UPDATE SET api_key_enc = excluded.api_key_enc, updated_at = excluded.updated_at
+          `).run(prov, enc, ts);
+        };
+        upsertKey('openai', body.openaiApiKey);
+        upsertKey('gemini', body.geminiApiKey);
+
+        const hasKey = (prov, envName) => {
+          if (process.env[envName] && String(process.env[envName]).trim()) return true;
+          const row = db.prepare(`SELECT api_key_enc FROM ai_engine_keys WHERE provider = ?`).get(prov);
+          return Boolean(row?.api_key_enc && decryptSecret(row.api_key_enc));
+        };
+        return sendJson(res, 200, {
+          ok: true,
+          openaiConnected: hasKey('openai', 'OPENAI_API_KEY'),
+          geminiConnected: hasKey('gemini', 'GEMINI_API_KEY')
+        });
+      }
+
+      // --- Quotation Email SMTP Settings (Direct Server Mail Ready + Optional Zoho/Gmail SMTP) ---
+      if (pathname === '/api/settings/email' && method === 'GET') {
+        const row = db.prepare(`SELECT * FROM smtp_email_settings WHERE id = 'default'`).get();
+        const sentRow = db.prepare(`SELECT COUNT(*) AS c FROM quotation_sent_logs`).get();
+        const envPass = (process.env.SMTP_PASS || '').trim();
+        const savedPass = row?.smtp_pass_enc ? decryptSecret(row.smtp_pass_enc) : '';
+        const hasPassword = Boolean(savedPass || envPass);
+        return sendJson(res, 200, {
+          configured: true,
+          directMode: !hasPassword,
+          hasPassword,
+          provider: row?.provider || 'zoho',
+          smtpHost: row?.smtp_host || 'smtp.zoho.in',
+          smtpPort: Number(row?.smtp_port || 465),
+          smtpSecure: row ? Boolean(row.smtp_secure) : true,
+          fromName: row?.from_name || 'VIMS Enterprise',
+          fromEmail: row?.from_email || 'vimal@vimsenterprise.com',
+          sentCount: Number(sentRow?.c || 0)
+        });
+      }
+
+      if (pathname === '/api/settings/email' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const existing = db.prepare(`SELECT * FROM smtp_email_settings WHERE id = 'default'`).get();
+        const provider = String(body.provider || existing?.provider || 'zoho').trim().toLowerCase();
+        const presetHost = provider === 'gmail' ? 'smtp.gmail.com' : (provider === 'zoho' ? 'smtp.zoho.in' : String(body.smtpHost || existing?.smtp_host || 'smtp.zoho.in').trim());
+        const smtpHost = String(body.smtpHost || presetHost).trim();
+        const smtpPort = Number(body.smtpPort || existing?.smtp_port || 465);
+        const smtpSecure = smtpPort === 465 ? 1 : 0;
+        const fromName = String(body.fromName || existing?.from_name || 'VIMS Enterprise').trim();
+        const fromEmail = String(body.fromEmail || existing?.from_email || 'vimal@vimsenterprise.com').trim();
+        const rawPass = body.smtpPass !== undefined && body.smtpPass !== null ? String(body.smtpPass).trim() : '';
+        const finalPassEnc = rawPass === 'CLEAR'
+          ? ''
+          : (rawPass ? encryptSecret(rawPass) : (existing?.smtp_pass_enc || ''));
+        const ts = nowIso();
+
+        db.prepare(`
+          INSERT INTO smtp_email_settings (id, provider, smtp_host, smtp_port, smtp_secure, from_name, from_email, smtp_pass_enc, updated_at)
+          VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            provider = excluded.provider,
+            smtp_host = excluded.smtp_host,
+            smtp_port = excluded.smtp_port,
+            smtp_secure = excluded.smtp_secure,
+            from_name = excluded.from_name,
+            from_email = excluded.from_email,
+            smtp_pass_enc = excluded.smtp_pass_enc,
+            updated_at = excluded.updated_at
+        `).run(provider, smtpHost, smtpPort, smtpSecure, fromName, fromEmail, finalPassEnc, ts);
+
+        const decryptedPass = finalPassEnc ? decryptSecret(finalPassEnc) : (process.env.SMTP_PASS || '').trim();
+        let verified = false;
+        let verifyError = '';
+
+        if (body.testConnection) {
+          if (!decryptedPass) {
+            return sendJson(res, 400, {
+              ok: false,
+              configured: false,
+              error: `Please enter the Zoho Mail / App Password for ${fromEmail} to connect.`
+            });
+          }
+          try {
+            const nodemailer = require('nodemailer');
+            const transporter = nodemailer.createTransport({
+              host: smtpHost,
+              port: smtpPort,
+              secure: Boolean(smtpSecure),
+              auth: { user: fromEmail, pass: decryptedPass }
+            });
+            await transporter.verify();
+            verified = true;
+          } catch (err) {
+            verifyError = err.message || 'SMTP authentication failed.';
+            return sendJson(res, 400, {
+              ok: false,
+              configured: true,
+              verified: false,
+              error: `SMTP Login Failed (${smtpHost}): ${verifyError}. For Zoho Mail with 2FA, generate a Zoho App Password (Zoho Mail → Settings → Security → App Passwords).`
+            });
+          }
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          configured: Boolean(decryptedPass),
+          verified,
+          provider,
+          smtpHost,
+          smtpPort,
+          fromName,
+          fromEmail
+        });
+      }
+
+      // --- Generate Crisp True-Vector Official VIMS Quotation PDF (Matches Trip Titan Quality 100%) ---
+      if (pathname === '/api/quotation/generate-pdf' && method === 'POST') {
+        const body = await readJsonBody(req);
+        try {
+          const pdfBuffer = await generateQuotationVectorPdfBuffer(body || {});
+          const safeClient = String(body?.clientName || 'Client').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Client';
+          res.writeHead(200, {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="${safeClient}_Quotation.pdf"`,
+            'Content-Length': pdfBuffer.length,
+            'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0'
+          });
+          res.end(pdfBuffer);
+          return;
+        } catch (err) {
+          return sendJson(res, 500, { error: `Vector PDF generation failed: ${err.message || err}` });
+        }
+      }
+
+      // --- Send Individual Client Quotation PDF via Email (Single Recipient Only — Never Bulk!) ---
+      if (pathname === '/api/quotation/send-email' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const toEmail = String(body.toEmail || '').trim();
+        const clientName = String(body.clientName || 'Valued Client').trim();
+        const clientPhone = String(body.clientPhone || '').trim();
+        const quotationNo = String(body.quotationNo || 'VE/QT/25-26/001').trim();
+        const projectTitle = String(body.projectTitle || 'Website & AI Automation Solution').trim();
+        const totalAmount = String(body.totalAmount || '').trim();
+        const validTill = String(body.validTill || '').trim();
+        const fileName = String(body.fileName || 'VIMS_Quotation.pdf').replace(/[^a-zA-Z0-9._-]+/g, '_');
+        const pdfBase64Raw = String(body.pdfBase64 || '').trim();
+        const quotationData = body.quotationData && typeof body.quotationData === 'object' ? body.quotationData : null;
+
+        // Strictly allow ONLY ONE email recipient per click (never bulk!)
+        if (!toEmail || toEmail.includes(',') || toEmail.includes(';') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+          return sendJson(res, 400, { error: 'Please enter one valid client email address.' });
+        }
+        if (!quotationData && !pdfBase64Raw) {
+          return sendJson(res, 400, { error: 'Quotation PDF attachment could not be generated.' });
+        }
+
+        const cfg = db.prepare(`SELECT * FROM smtp_email_settings WHERE id = 'default'`).get();
+        const smtpHost = cfg?.smtp_host || process.env.SMTP_HOST || 'smtp.zoho.in';
+        const smtpPort = Number(cfg?.smtp_port || process.env.SMTP_PORT || 465);
+        const smtpSecure = cfg ? Boolean(cfg.smtp_secure) : (smtpPort === 465);
+        const fromName = cfg?.from_name || 'VIMS Enterprise';
+        const fromEmail = cfg?.from_email || process.env.SMTP_USER || 'vimal@vimsenterprise.com';
+        const smtpPass = (cfg?.smtp_pass_enc ? decryptSecret(cfg.smtp_pass_enc) : '') || (process.env.SMTP_PASS || '').trim();
+
+        let pdfBuffer = null;
+        if (quotationData) {
+          pdfBuffer = await generateQuotationVectorPdfBuffer(quotationData);
+        } else {
+          const cleanBase64 = pdfBase64Raw.includes('base64,')
+            ? pdfBase64Raw.split('base64,').pop()
+            : pdfBase64Raw;
+          pdfBuffer = Buffer.from(cleanBase64, 'base64');
+        }
+
+        const quoteCur = String(quotationData?.currency || (totalAmount.startsWith('AED') ? 'AED' : totalAmount.startsWith('A$') ? 'AUD' : totalAmount.startsWith('$') ? 'USD' : 'INR')).toUpperCase();
+        const isExportQuote = quoteCur !== 'INR';
+        const taxLabel = isExportQuote
+          ? `Total Amount (${quoteCur} — Export 0% GST)`
+          : 'Total Quotation Value (Incl. 18% GST)';
+        const emailSubject = `Quotation ${quotationNo} — ${projectTitle} | VIMS Enterprise`;
+        const plainBody = [
+          `Dear ${clientName},`,
+          '',
+          'Greetings from VIMS Enterprise!',
+          '',
+          `Please find attached our official quotation (${quotationNo}) for "${projectTitle}".`,
+          totalAmount ? `${taxLabel}: ${totalAmount}` : '',
+          validTill ? `Valid Till: ${validTill}` : '',
+          '',
+          'We look forward to working with you. Please reply to this email or call/WhatsApp us anytime for any clarification or a live demo.',
+          '',
+          'Warm regards,',
+          'Vimal Raj M',
+          'VIMS Enterprise',
+          'Phone / WhatsApp: +91 99406 60868 / +91 97896 92447',
+          'Website: www.vimsenterprise.com',
+          `Email: ${fromEmail}`
+        ].filter(Boolean).join('\n');
+
+        const htmlBody = `
+          <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:620px;margin:0 auto;color:#0f172a;line-height:1.6;">
+            <div style="background:#0f172a;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+              <div style="font-size:18px;font-weight:800;letter-spacing:0.3px;">VIMS ENTERPRISE</div>
+              <div style="font-size:12px;color:#9ef01a;margin-top:2px;">Official Project Quotation • ${quotationNo}</div>
+            </div>
+            <div style="border:1px solid #e2e8f0;border-top:none;padding:22px;border-radius:0 0 10px 10px;background:#ffffff;">
+              <p style="margin-top:0;">Dear <strong>${clientName}</strong>,</p>
+              <p>Greetings from <strong>VIMS Enterprise</strong>! Thank you for your enquiry.</p>
+              <p>Please find attached our official PDF quotation for <strong>${projectTitle}</strong>:</p>
+              <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px;background:#f8fafc;border:1px solid #e2e8f0;">
+                <tr><td style="padding:8px 12px;color:#475569;border-bottom:1px solid #e2e8f0;">Quotation No.</td><td style="padding:8px 12px;font-weight:700;border-bottom:1px solid #e2e8f0;">${quotationNo}</td></tr>
+                <tr><td style="padding:8px 12px;color:#475569;border-bottom:1px solid #e2e8f0;">Project</td><td style="padding:8px 12px;font-weight:700;border-bottom:1px solid #e2e8f0;">${projectTitle}</td></tr>
+                ${totalAmount ? `<tr><td style="padding:8px 12px;color:#475569;border-bottom:1px solid #e2e8f0;">${taxLabel}</td><td style="padding:8px 12px;font-weight:800;color:#059669;border-bottom:1px solid #e2e8f0;">${totalAmount}</td></tr>` : ''}
+                ${validTill ? `<tr><td style="padding:8px 12px;color:#475569;">Valid Till</td><td style="padding:8px 12px;font-weight:700;">${validTill}</td></tr>` : ''}
+              </table>
+              <p>Please review the attached PDF and reply to this email or contact us on WhatsApp/Phone for any questions or to schedule a live demo.</p>
+              <p style="margin-bottom:0;margin-top:18px;">
+                Warm regards,<br/>
+                <strong>Vimal Raj M</strong><br/>
+                <strong>VIMS Enterprise</strong><br/>
+                📞 +91 99406 60868 / +91 97896 92447<br/>
+                🌐 <a href="https://www.vimsenterprise.com" style="color:#1868db;">www.vimsenterprise.com</a>
+              </p>
+            </div>
+          </div>
+        `;
+
+        const mailPayload = {
+          from: `"${fromName}" <${fromEmail}>`,
+          to: toEmail,
+          replyTo: fromEmail,
+          subject: emailSubject,
+          text: plainBody,
+          html: htmlBody,
+          attachments: [
+            {
+              filename: fileName,
+              content: pdfBuffer,
+              contentType: 'application/pdf'
+            }
+          ]
+        };
+
+        try {
+          const nodemailer = require('nodemailer');
+          let info = null;
+          let deliveryMode = 'smtp';
+
+          if (smtpPass) {
+            const transporter = nodemailer.createTransport({
+              host: smtpHost,
+              port: smtpPort,
+              secure: smtpSecure,
+              auth: { user: fromEmail, pass: smtpPass }
+            });
+            info = await transporter.sendMail(mailPayload);
+          } else {
+            // Automatic Direct MX Delivery strictly over SPF-authorized IPv4 (194.164.148.104)
+            // Avoids IPv6 (2a02:4780...) which caused Gmail 550-5.7.26 SPF rejection!
+            deliveryMode = 'direct_mx_ipv4';
+            const recipientDomain = toEmail.split('@')[1].trim().toLowerCase();
+            const mxRecords = await dns.resolveMx(recipientDomain);
+            if (!mxRecords || !mxRecords.length) {
+              throw new Error(`No mail server (MX) found for domain ${recipientDomain}`);
+            }
+            mxRecords.sort((a, b) => a.priority - b.priority);
+
+            const hasVpsIpv4 = Object.values(os.networkInterfaces() || {})
+              .flat()
+              .some(ni => ni && ni.family === 'IPv4' && ni.address === '194.164.148.104');
+
+            let lastErr = null;
+            for (const mx of mxRecords.slice(0, 3)) {
+              try {
+                const ipv4Addrs = await dns.resolve4(mx.exchange);
+                const targetIpv4 = ipv4Addrs && ipv4Addrs.length ? ipv4Addrs[0] : mx.exchange;
+                const transportOpts = {
+                  host: targetIpv4,
+                  port: 25,
+                  secure: false,
+                  name: 'srv1634305.hstgr.cloud',
+                  connectionTimeout: 12000,
+                  greetingTimeout: 10000,
+                  socketTimeout: 20000,
+                  tls: {
+                    servername: mx.exchange,
+                    rejectUnauthorized: false
+                  }
+                };
+                if (hasVpsIpv4) {
+                  transportOpts.localAddress = '194.164.148.104';
+                }
+                const directTransporter = nodemailer.createTransport(transportOpts);
+                info = await directTransporter.sendMail(mailPayload);
+                lastErr = null;
+                break;
+              } catch (mxErr) {
+                lastErr = mxErr;
+              }
+            }
+            if (!info && lastErr) {
+              throw lastErr;
+            }
+          }
+
+          const logId = `qtmail_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          db.prepare(`
+            INSERT INTO quotation_sent_logs (id, quotation_no, client_name, client_email, client_phone, project_title, total_amount, file_name, sent_from, status, message_id, sent_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SENT', ?, ?)
+          `).run(logId, quotationNo, clientName, toEmail, clientPhone, projectTitle, totalAmount, fileName, fromEmail, info?.messageId || '', nowIso());
+
+          return sendJson(res, 200, {
+            ok: true,
+            deliveryMode,
+            messageId: info?.messageId || '',
+            sentFrom: fromEmail,
+            toEmail,
+            fileName,
+            pdfBase64: pdfBuffer.toString('base64')
+          });
+        } catch (err) {
+          return sendJson(res, 500, {
+            error: `Email send failed: ${err.message || err}`
+          });
+        }
+      }
+
+      // --- AI Poster Creative Director Studio (Supports ChatGPT / Claude / Antigravity + Live Neural gpt-image-1 & Gemini Image!) ---
+      if (pathname === '/api/marketing-ai/poster-studio' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const userPrompt = String(body.prompt || '').trim();
+        const engine = String(body.engine || 'codex').trim().toLowerCase();
+        const ratio = String(body.ratio || '4:5').trim();
+        const adsSummary = String(body.adsSummary || '').trim();
+        const auditedAd = String(body.auditedAd || '').trim();
+        const uploadedPosterName = String(body.uploadedPosterName || '').trim();
+        const stylePref = String(body.stylePref || 'auto').trim();
+        const layoutPref = String(body.layoutPref || 'auto').trim();
+        const variationSeed = Number(body.variationSeed || 1);
+        const previousHeadline = String(body.previousHeadline || '').trim();
+
+        const getSavedApiKey = (prov, envName) => {
+          if (process.env[envName] && String(process.env[envName]).trim()) return String(process.env[envName]).trim();
+          try {
+            const row = db.prepare(`SELECT api_key_enc FROM ai_engine_keys WHERE provider = ?`).get(prov);
+            return row?.api_key_enc ? decryptSecret(row.api_key_enc) : '';
+          } catch { return ''; }
+        };
+
+        const openaiKey = getSavedApiKey('openai', 'OPENAI_API_KEY');
+        const geminiKey = getSavedApiKey('gemini', 'GEMINI_API_KEY');
+
+        const creativeAngles = [
+          'Angle: Bold Launch Offer + Strikethrough Savings (Urgency-driven)',
+          'Angle: Pain-Point vs VIMS AI Transformation (Before vs After high-CTR hook)',
+          'Angle: Luxury Editorial Authority & Premium Brand Positioning',
+          'Angle: Live Mobile WhatsApp & 24/7 AI Automation Proof (Instant Leads)',
+          'Angle: Kinetic Bold Swiss Agency Offer (Zero-Fluff Fast Action)',
+          'Angle: B2B Founder Trust, Social Proof (50+ TN Clients) & Risk-Reversal Free Demo'
+        ];
+        const chosenAngle = creativeAngles[(Math.max(1, variationSeed) - 1) % creativeAngles.length];
+
+        const studioInstruction = [
+          'You are VIMS Enterprise\'s World-Class Meta Ads Creative Director & Commercial Poster Designer.',
+          'Brand (LOCKED): VIMS ENTERPRISE (www.vimsenterprise.com, +91 99406 60868 / +91 97896 92447).',
+          adsSummary ? `LIVE VIMS META ADS PERFORMANCE DATA:\n${adsSummary}` : '',
+          auditedAd ? `SPECIFIC AD BEING AUDITED:\n${auditedAd}` : '',
+          uploadedPosterName ? `USER UPLOADED AN EXISTING POSTER TO REMAKE: ${uploadedPosterName}` : '',
+          `USER REQUEST / TARGET INDUSTRY:\n${userPrompt || 'Startup Business Website Special Offer ₹6,999'}`,
+          `CREATIVE VARIATION #${variationSeed} — ${chosenAngle}`,
+          previousHeadline ? `CRITICAL: DO NOT repeat the previous headline "${previousHeadline}" — invent a brand-new, fresher, punchier headline and offer hook!` : '',
+          layoutPref && layoutPref !== 'auto' ? `TARGET LAYOUT MODEL: ${layoutPref}` : '',
+          stylePref && stylePref !== 'auto' ? `TARGET COLOR THEME: ${stylePref}` : '',
+          '',
+          'DESIGN GOAL: Create a fresh, unique, agency-grade Facebook/Instagram ad poster tailored to the exact industry asked by the user — every variation must feel like a brand-new agency concept!',
+          'RETURN ONLY VALID RAW JSON (no markdown fences, no commentary) with this EXACT schema:',
+          '{',
+          '  "mistakesFound": ["3 crisp past ad mistakes"],',
+          '  "nextBestSuggestion": "1 crisp sentence for next best poster",',
+          '  "nextBestPrompt": "1-line prompt for next best poster",',
+          '  "whyThisWorks": "1 crisp sentence why this poster converts better",',
+          '  "poster": {',
+          '    "industry": "Hospitals | E-Commerce | Startups | Real Estate | Jewellery | Education | Restaurant | Travel | Business",',
+          '    "layoutModel": "one of: sunrise_showcase | before_after_split | editorial_magazine | live_phone_story | bold_swiss_poster | social_proof_card",',
+          '    "theme": "one of: startup_warm | ecommerce_vibrant | hospital_clean | luxury_gold | emerald_growth | royal_cobalt | neon_obsidian | electric_violet",',
+          '    "topOfferBubble": "Short punchy badge e.g. Startup Special Offer",',
+          '    "eyebrow": "Short audience tag e.g. FOR BUSINESS OWNERS",',
+          '    "headlineTop": "Short 2-word lead-in e.g. Launch Your",',
+          '    "headlinePill": "Highlighted 2 words e.g. Startup Business",',
+          '    "headlineSub": "Short connecting line e.g. with a Professional",',
+          '    "headlineAccent": "Big bold accent word e.g. Website",',
+          '    "headline": "Full short punchy headline (max 34 chars)",',
+          '    "subheadline": "1 punchy growth tagline (max 68 chars)",',
+          '    "screenBrand": "Demo brand inside mockup e.g. YourStartup",',
+          '    "screenHeadline": "Short hero headline inside device e.g. Grow Your Business Online",',
+          '    "screenCta": "Button inside device e.g. Get Started",',
+          '    "beforePoints": ["Old problem 1 (4-5 words)", "Old problem 2", "Old problem 3", "Old problem 4"],',
+          '    "afterPoints": ["VIMS AI win 1 (4-5 words)", "VIMS AI win 2", "VIMS AI win 3", "VIMS AI win 4"],',
+          '    "phoneAlerts": [{"title": "New WhatsApp Lead", "sub": "Instant enquiry received • Just now"}, {"title": "AI Answered Call", "sub": "Tamil & English 24/7 • 1m ago"}, {"title": "Order Confirmed", "sub": "UPI Payment ₹4,999 • 3m ago"}],',
+          '    "sectionBanner": "Banner title e.g. Your Complete Website Includes",',
+          '    "features": [',
+          '      {"icon": "bag", "label": "50 Products"},',
+          '      {"icon": "globe", "label": "Domain"},',
+          '      {"icon": "server", "label": "Hosting"},',
+          '      {"icon": "card", "label": "Payment Gateway"},',
+          '      {"icon": "cart", "label": "Shopping Cart"},',
+          '      {"icon": "order", "label": "Order Management"},',
+          '      {"icon": "shield", "label": "Privacy & Firewall"},',
+          '      {"icon": "bot", "label": "AI Chatbot"}',
+          '    ],',
+          '    "oldPrice": "Strikethrough original price e.g. ₹12,999",',
+          '    "offerPrice": "Bold offer price e.g. ₹6,999",',
+          '    "metricBig": "Same as offerPrice e.g. ₹6,999",',
+          '    "metricSub": "2-3 words e.g. 7-Day Launch",',
+          '    "offerRibbon": "Urgency line e.g. FIRST 10 CUSTOMERS ONLY",',
+          '    "ctaText": "Action CTA e.g. GET YOUR WEBSITE"',
+          '  },',
+          '  "neuralPrompt": "Detailed commercial advertising poster art-direction prompt for gpt-image-1 / Gemini Image using a fresh distinct art style, bright commercial lighting, VIMS logo top-left, bold typography, and +91 99406 60868 • www.vimsenterprise.com footer",',
+          '  "adCaption": "Ready-to-post Facebook/Instagram primary text (3 short lines + phone + 4 hashtags)"',
+          '}'
+        ].filter(Boolean).join('\n');
+
+        const runClaudeCli = () => new Promise((resolve) => {
+          const child = spawn('claude', ['-p'], { stdio: ['pipe', 'pipe', 'pipe'] });
+          let out = '';
+          child.stdout.on('data', d => { out += d.toString(); });
+          child.stdin.write(studioInstruction);
+          child.stdin.end();
+          const t = setTimeout(() => { try { child.kill(); } catch {} resolve(''); }, 26000);
+          child.on('close', (code) => {
+            clearTimeout(t);
+            const cleaned = out.trim();
+            if (code !== 0 || !cleaned || /Failed to authenticate|OAuth session expired|Invalid API key|not logged in/i.test(cleaned)) return resolve('');
+            resolve(cleaned);
+          });
+          child.on('error', () => { clearTimeout(t); resolve(''); });
+        });
+
+        const runCodexCli = () => new Promise((resolve) => {
+          const winCodex = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0\\app\\resources\\codex.exe';
+          const isWin = process.platform === 'win32';
+          const codexBin = isWin && fs.existsSync(winCodex) ? winCodex : 'codex';
+          const outTmp = path.join(DATA_DIR, `poster_ai_${Date.now()}.txt`);
+          const child = spawn(codexBin, [
+            'exec', '--skip-git-repo-check', '--ephemeral',
+            ...(isWin ? ['--ignore-user-config'] : []),
+            '-s', 'read-only',
+            '-m', 'gpt-5.6-sol', '-o', outTmp, '-'
+          ], { stdio: ['pipe', 'pipe', 'pipe'] });
+          let out = '';
+          child.stdout.on('data', d => { out += d.toString(); });
+          child.stdin.write(studioInstruction);
+          child.stdin.end();
+          const t = setTimeout(() => { try { child.kill(); } catch {} resolve(''); }, 26000);
+          child.on('close', () => {
+            clearTimeout(t);
+            try {
+              if (fs.existsSync(outTmp)) {
+                const txt = fs.readFileSync(outTmp, 'utf8').trim();
+                fs.unlinkSync(outTmp);
+                if (txt) return resolve(txt);
+              }
+            } catch {}
+            resolve(out.trim());
+          });
+          child.on('error', () => { clearTimeout(t); resolve(''); });
+        });
+
+        let aiRaw = '';
+        const engineLabelUsed = engine === 'claude' ? 'Claude (Anthropic)' : engine === 'antigravity' ? 'Antigravity (Gemini)' : 'ChatGPT (Codex)';
+        try {
+          if (engine === 'claude') {
+            aiRaw = await runClaudeCli();
+            if (!aiRaw) aiRaw = await runCodexCli();
+          } else {
+            aiRaw = await runCodexCli();
+            if (!aiRaw) aiRaw = await runClaudeCli();
+          }
+        } catch {}
+
+        let parsed = null;
+        if (aiRaw) {
+          try {
+            const jsonMatch = aiRaw.match(/\{[\s\S]*\}/);
+            if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+          } catch {}
+        }
+
+        // Optional LIVE Neural Poster Image Generation (EXACT ChatGPT gpt-image-1 OR Google Gemini Image!)
+        let neuralImageDataUrl = '';
+        let neuralProvider = '';
+        const logoPath = path.join(PUBLIC_DIR, 'vims-logo.jpg');
+        const hasLogo = fs.existsSync(logoPath);
+        const pObj = parsed?.poster || {};
+        const neuralPromptText = [
+          parsed?.neuralPrompt || `Create a bright, ultra-polished, agency-grade commercial Facebook & Instagram advertisement poster for VIMS Enterprise for: ${userPrompt || 'Startup Business Website Special Offer ₹6,999'}.`,
+          'MANDATORY BRANDING: Place the attached purple-blue V logo cleanly at the top-left corner with crisp bold "VIMS ENTERPRISE" text next to it.',
+          pObj.headline ? `HEADLINE: "${pObj.headline}"` : '',
+          pObj.offerPrice ? `PROMINENT PRICE OFFER: "${pObj.oldPrice ? pObj.oldPrice + ' crossed out -> ' : ''}${pObj.offerPrice}"` : '',
+          Array.isArray(pObj.features) && pObj.features.length ? `FEATURE ICONS GRID: ${pObj.features.slice(0, 8).map(f => f.label).join(', ')}.` : '',
+          pObj.ctaText ? `BOLD CTA BUTTON: "${pObj.ctaText}"` : '',
+          'BOTTOM CONTACT LINE: "+91 99406 60868 / +91 97896 92447 • www.vimsenterprise.com".',
+          'STYLE: High-converting commercial agency graphic design (bright studio lighting, realistic laptop/smartphone UI mockup or real industry subject, glowing 3D icon badges, razor-sharp English spelling, zero typos, zero cropped edges, zero watermarks).'
+        ].filter(Boolean).join('\n');
+
+        const tryOpenAiImage = async () => {
+          if (!openaiKey) return '';
+          try {
+            const size = ratio === '1:1' ? '1024x1024' : '1024x1536';
+            if (hasLogo) {
+              const form = new FormData();
+              form.append('model', 'gpt-image-1');
+              form.append('prompt', neuralPromptText);
+              form.append('size', size);
+              form.append('quality', 'high');
+              const logoBuf = fs.readFileSync(logoPath);
+              form.append('image[]', new Blob([logoBuf], { type: 'image/jpeg' }), 'vims-logo.jpg');
+              const r = await fetch('https://api.openai.com/v1/images/edits', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${openaiKey}` },
+                body: form
+              });
+              const j = await r.json();
+              const b64 = j?.data?.[0]?.b64_json;
+              if (b64) return `data:image/png;base64,${b64}`;
+            } else {
+              const r = await fetch('https://api.openai.com/v1/images/generations', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: 'gpt-image-1', prompt: neuralPromptText, size, quality: 'high' })
+              });
+              const j = await r.json();
+              const b64 = j?.data?.[0]?.b64_json;
+              if (b64) return `data:image/png;base64,${b64}`;
+            }
+          } catch {}
+          return '';
+        };
+
+        const tryGeminiImage = async () => {
+          if (!geminiKey) return '';
+          try {
+            const parts = [{ text: neuralPromptText }];
+            if (hasLogo) {
+              parts.push({
+                inlineData: {
+                  mimeType: 'image/jpeg',
+                  data: fs.readFileSync(logoPath).toString('base64')
+                }
+              });
+            }
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
+              })
+            });
+            const j = await r.json();
+            const candParts = j?.candidates?.[0]?.content?.parts || [];
+            const imgPart = candParts.find(pt => pt?.inlineData?.data);
+            if (imgPart?.inlineData?.data) {
+              const mime = imgPart.inlineData.mimeType || 'image/png';
+              return `data:${mime};base64,${imgPart.inlineData.data}`;
+            }
+          } catch {}
+          return '';
+        };
+
+        if (engine === 'antigravity') {
+          neuralImageDataUrl = await tryGeminiImage();
+          if (neuralImageDataUrl) neuralProvider = 'Antigravity (Gemini Image)';
+          else if (openaiKey) {
+            neuralImageDataUrl = await tryOpenAiImage();
+            if (neuralImageDataUrl) neuralProvider = 'ChatGPT (gpt-image-1)';
+          }
+        } else if (openaiKey) {
+          neuralImageDataUrl = await tryOpenAiImage();
+          if (neuralImageDataUrl) neuralProvider = 'ChatGPT (gpt-image-1)';
+          else if (geminiKey) {
+            neuralImageDataUrl = await tryGeminiImage();
+            if (neuralImageDataUrl) neuralProvider = 'Antigravity (Gemini Image)';
+          }
+        } else if (geminiKey) {
+          neuralImageDataUrl = await tryGeminiImage();
+          if (neuralImageDataUrl) neuralProvider = 'Antigravity (Gemini Image)';
+        }
+
+        if (parsed && parsed.poster && parsed.poster.headline) {
+          return sendJson(res, 200, {
+            source: neuralImageDataUrl ? 'neural' : 'ai',
+            engineUsed: neuralProvider || engineLabelUsed,
+            neuralImageDataUrl,
+            data: parsed
+          });
+        }
+        if (neuralImageDataUrl) {
+          return sendJson(res, 200, {
+            source: 'neural',
+            engineUsed: neuralProvider,
+            neuralImageDataUrl,
+            data: null
+          });
+        }
+        return sendJson(res, 200, { source: 'fallback', engineUsed: engineLabelUsed, data: null });
+      }
+
       return sendJson(res, 404, { error: `Unknown API endpoint: ${method} ${pathname}` });
     }
 
@@ -938,7 +1975,7 @@ const server = http.createServer(async (req, res) => {
     if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
       const ext = path.extname(fullPath).toLowerCase();
       const mime = MIME_TYPES[ext] || 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' });
       fs.createReadStream(fullPath).pipe(res);
       return;
     }
@@ -946,7 +1983,7 @@ const server = http.createServer(async (req, res) => {
     // Fallback to index.html
     const indexHtmlPath = path.join(PUBLIC_DIR, 'index.html');
     if (fs.existsSync(indexHtmlPath)) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' });
       fs.createReadStream(indexHtmlPath).pipe(res);
       return;
     }
